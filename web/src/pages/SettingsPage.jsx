@@ -1,0 +1,575 @@
+import { useEffect, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  FormControlLabel,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Slider,
+  Snackbar,
+  Stack,
+  Switch,
+  Tab,
+  Tabs,
+  TextField,
+  Typography,
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
+import UploadIcon from '@mui/icons-material/Upload';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import SaveIcon from '@mui/icons-material/Save';
+import { api, errorMessage } from '../api.js';
+import { VOICES } from '../constants.js';
+
+const emptyBrand = {
+  name: '',
+  subtitleTemplate: '{brand} • {scene}',
+  palette: { background: '#0b0f19', accent: '#e4572e', text: '#f5efe6', secondary: '#1a2433' },
+  font: 'Montserrat',
+  highlights: { categories: [{ name: 'penting', color: '#ffd166', words: [] }] },
+};
+
+export default function SettingsPage() {
+  const [tab, setTab] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+  const [ai, setAi] = useState(null);
+  const [tts, setTts] = useState(null);
+  const [render, setRender] = useState(null);
+  const [general, setGeneral] = useState(null);
+  const [brands, setBrands] = useState([]);
+  const [bgm, setBgm] = useState([]);
+  const [brandDialog, setBrandDialog] = useState(null);
+  const [deleteBrand, setDeleteBrand] = useState(null);
+  const [testResult, setTestResult] = useState('');
+  const [previewAudio, setPreviewAudio] = useState('');
+  const [busy, setBusy] = useState('');
+
+  const applySettings = (payload) => {
+    setAi(payload.ai);
+    setTts(payload.tts);
+    setRender(payload.render);
+    setGeneral(payload.general);
+  };
+
+  const load = async () => {
+    try {
+      const [settingsResponse, brandsResponse, bgmResponse] = await Promise.all([
+        api.get('/settings'),
+        api.get('/settings/brands'),
+        api.get('/settings/bgm'),
+      ]);
+      applySettings(settingsResponse.data);
+      setBrands(brandsResponse.data.brands ?? []);
+      setBgm(bgmResponse.data.files ?? []);
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const saveSection = async (key, value) => {
+    setBusy(key);
+    try {
+      const { data } = await api.put(`/settings/${key}`, value);
+      applySettings(data);
+      setToast('Pengaturan disimpan.');
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const testAi = async () => {
+    setBusy('ai-test');
+    setTestResult('');
+    try {
+      const { data } = await api.post('/settings/ai/test');
+      setTestResult(`Berhasil · model ${data.model} · balasan: ${data.reply || '(kosong)'}`);
+    } catch (err) {
+      setTestResult(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const previewVoice = async () => {
+    setBusy('tts-test');
+    try {
+      const { data } = await api.post('/settings/tts/preview');
+      setPreviewAudio(`${data.audioUrl}?t=${Date.now()}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const uploadBgm = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('file', file);
+    setBusy('bgm-upload');
+    try {
+      await api.post('/settings/bgm', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const { data } = await api.get('/settings/bgm');
+      setBgm(data.files ?? []);
+      setToast('BGM diunggah.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+      event.target.value = '';
+    }
+  };
+
+  const removeBgm = async (name) => {
+    try {
+      await api.delete(`/settings/bgm/${encodeURIComponent(name)}`);
+      const { data } = await api.get('/settings/bgm');
+      setBgm(data.files ?? []);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  const saveBrand = async () => {
+    if (!brandDialog) return;
+    setBusy('brand');
+    try {
+      const payload = {
+        ...brandDialog,
+        highlights: {
+          categories: (brandDialog.highlights?.categories ?? []).map((category) => ({
+            ...category,
+            words: Array.isArray(category.words)
+              ? category.words
+              : String(category.words ?? '').split(',').map((word) => word.trim()).filter(Boolean),
+          })),
+        },
+      };
+      const response = brandDialog.id
+        ? await api.put(`/settings/brands/${brandDialog.id}`, payload)
+        : await api.post('/settings/brands', payload);
+      setBrands(response.data.brands ?? []);
+      setBrandDialog(null);
+      setToast('Brand preset disimpan.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const confirmDeleteBrand = async () => {
+    try {
+      const { data } = await api.delete(`/settings/brands/${deleteBrand.id}`);
+      setBrands(data.brands ?? []);
+      setDeleteBrand(null);
+    } catch (err) {
+      setError(errorMessage(err));
+      setDeleteBrand(null);
+    }
+  };
+
+  if (loading || !ai) {
+    return (
+      <Box sx={{ display: 'grid', placeItems: 'center', py: 12 }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  return (
+    <Box>
+      <Typography variant="h4" gutterBottom>
+        Settings
+      </Typography>
+      <Typography variant="body2" color="text.secondary" mb={3}>
+        Konfigurasi AI, brand, suara, dan render. Hanya admin yang bisa mengubah.
+      </Typography>
+
+      {error ? <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert> : null}
+
+      <Paper variant="outlined" sx={{ borderColor: 'rgba(255,255,255,0.08)' }}>
+        <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons="auto" sx={{ px: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <Tab label="AI" />
+          <Tab label="Brand preset" />
+          <Tab label="Suara & BGM" />
+          <Tab label="Render" />
+          <Tab label="Umum" />
+        </Tabs>
+
+        <Box sx={{ p: { xs: 2, md: 3 } }}>
+          {tab === 0 && (
+            <Stack spacing={2.5} maxWidth={720}>
+              <Typography variant="h6">Koneksi model AI</Typography>
+              <TextField label="Base URL" value={ai.baseUrl} onChange={(event) => setAi({ ...ai, baseUrl: event.target.value })} fullWidth />
+              <TextField
+                label="API key"
+                value={ai.apiKey}
+                onChange={(event) => setAi({ ...ai, apiKey: event.target.value })}
+                fullWidth
+                helperText={ai.hasKey ? 'Kosongkan untuk mempertahankan key yang tersimpan.' : 'Belum ada key tersimpan.'}
+              />
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label="Model" value={ai.model} onChange={(event) => setAi({ ...ai, model: event.target.value })} fullWidth />
+                <TextField
+                  label="Temperature"
+                  type="number"
+                  value={ai.temperature}
+                  onChange={(event) => setAi({ ...ai, temperature: event.target.value })}
+                  inputProps={{ step: 0.1, min: 0, max: 1.5 }}
+                  sx={{ maxWidth: { sm: 180 } }}
+                />
+              </Stack>
+              <TextField
+                label="System prompt"
+                value={ai.systemPrompt}
+                onChange={(event) => setAi({ ...ai, systemPrompt: event.target.value })}
+                multiline
+                minRows={4}
+                fullWidth
+              />
+              {testResult ? <Alert severity={testResult.startsWith('Berhasil') ? 'success' : 'error'}>{testResult}</Alert> : null}
+              <Stack direction="row" spacing={1.5}>
+                <Button variant="contained" startIcon={<SaveIcon />} onClick={() => saveSection('ai', ai)} disabled={busy === 'ai'}>
+                  Simpan
+                </Button>
+                <Button variant="outlined" onClick={testAi} disabled={busy === 'ai-test'}>
+                  {busy === 'ai-test' ? 'Menguji…' : 'Tes koneksi'}
+                </Button>
+              </Stack>
+            </Stack>
+          )}
+
+          {tab === 1 && (
+            <Box>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
+                <Box>
+                  <Typography variant="h6">Brand preset</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Palet warna, template subtitle, dan kategori kata highlight.
+                  </Typography>
+                </Box>
+                <Button variant="contained" startIcon={<AddIcon />} onClick={() => setBrandDialog({ ...emptyBrand, palette: { ...emptyBrand.palette }, highlights: { categories: [] } })}>
+                  Brand baru
+                </Button>
+              </Stack>
+              <Stack spacing={1.5}>
+                {brands.map((brand) => (
+                  <Paper key={brand.id} variant="outlined" sx={{ p: 2, borderColor: 'rgba(255,255,255,0.08)' }}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1.5}>
+                      <Box>
+                        <Stack direction="row" spacing={1} alignItems="center" mb={0.5}>
+                          <Typography fontWeight={700}>{brand.name}</Typography>
+                          <Box sx={{ display: 'flex', gap: 0.5 }}>
+                            {['background', 'secondary', 'accent', 'text'].map((key) => (
+                              <Box key={key} sx={{ width: 14, height: 14, borderRadius: 0.5, bgcolor: brand.palette?.[key], border: '1px solid rgba(255,255,255,0.15)' }} />
+                            ))}
+                          </Box>
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          {brand.subtitleTemplate}
+                        </Typography>
+                        <Stack direction="row" spacing={0.5} mt={1} flexWrap="wrap" useFlexGap>
+                          {(brand.highlights?.categories ?? []).map((category) => (
+                            <Chip key={category.name} size="small" label={category.name} sx={{ bgcolor: `${category.color}22`, color: category.color }} />
+                          ))}
+                        </Stack>
+                      </Box>
+                      <Stack direction="row" spacing={0.5}>
+                        <IconButton onClick={() => setBrandDialog({ ...brand, palette: { ...brand.palette }, highlights: { categories: (brand.highlights?.categories ?? []).map((category) => ({ ...category, words: [...category.words] })) } })}>
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton color="error" onClick={() => setDeleteBrand(brand)}>
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            </Box>
+          )}
+
+          {tab === 2 && (
+            <Stack spacing={2.5} maxWidth={720}>
+              <Typography variant="h6">Narasi & audio</Typography>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <FormControl fullWidth>
+                  <InputLabel>Suara</InputLabel>
+                  <Select label="Suara" value={tts.voice} onChange={(event) => setTts({ ...tts, voice: event.target.value })}>
+                    {VOICES.map((voice) => (
+                      <MenuItem key={voice.value} value={voice.value}>
+                        {voice.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <TextField label="Rate" value={tts.rate} onChange={(event) => setTts({ ...tts, rate: event.target.value })} sx={{ maxWidth: { sm: 160 } }} />
+                <TextField label="Pitch" value={tts.pitch} onChange={(event) => setTts({ ...tts, pitch: event.target.value })} sx={{ maxWidth: { sm: 160 } }} />
+              </Stack>
+
+              <FormControl fullWidth>
+                <InputLabel>BGM</InputLabel>
+                <Select label="BGM" value={tts.bgmFile ?? ''} onChange={(event) => setTts({ ...tts, bgmFile: event.target.value })}>
+                  <MenuItem value="">Tanpa BGM</MenuItem>
+                  {bgm.map((file) => (
+                    <MenuItem key={file.name} value={file.name}>
+                      {file.name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <Box>
+                <Typography variant="body2" gutterBottom>
+                  Volume BGM: {Math.round((tts.bgmVolume ?? 0.15) * 100)}%
+                </Typography>
+                <Slider
+                  value={tts.bgmVolume ?? 0.15}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  onChange={(_, value) => setTts({ ...tts, bgmVolume: value })}
+                />
+                <Typography variant="body2" gutterBottom mt={1}>
+                  Fade out: {tts.fadeOut ?? 2} detik
+                </Typography>
+                <Slider value={tts.fadeOut ?? 2} min={0} max={10} step={0.5} onChange={(_, value) => setTts({ ...tts, fadeOut: value })} />
+              </Box>
+
+              <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                <Button variant="contained" startIcon={<SaveIcon />} onClick={() => saveSection('tts', tts)} disabled={busy === 'tts'}>
+                  Simpan
+                </Button>
+                <Button variant="outlined" startIcon={<PlayArrowIcon />} onClick={previewVoice} disabled={busy === 'tts-test'}>
+                  {busy === 'tts-test' ? 'Menyintesis…' : 'Tes suara'}
+                </Button>
+                <Button variant="outlined" component="label" startIcon={<UploadIcon />} disabled={busy === 'bgm-upload'}>
+                  Unggah BGM
+                  <input type="file" hidden accept=".mp3,.wav,.m4a,.ogg" onChange={uploadBgm} />
+                </Button>
+              </Stack>
+              {previewAudio ? <audio controls src={previewAudio} style={{ width: '100%' }} /> : null}
+
+              <Divider />
+              <Typography variant="subtitle2">Pustaka BGM</Typography>
+              {bgm.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  Belum ada file. Unggah mp3/wav/m4a/ogg (maks 25 MB).
+                </Typography>
+              ) : (
+                <Stack spacing={1}>
+                  {bgm.map((file) => (
+                    <Stack key={file.name} direction="row" alignItems="center" spacing={1.5}>
+                      <audio controls src={file.url} style={{ height: 36, flex: 1, maxWidth: 340 }} />
+                      <Typography variant="caption" sx={{ flex: 1 }}>
+                        {file.name}
+                      </Typography>
+                      <IconButton size="small" color="error" onClick={() => removeBgm(file.name)}>
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </Stack>
+                  ))}
+                </Stack>
+              )}
+            </Stack>
+          )}
+
+          {tab === 3 && (
+            <Stack spacing={2.5} maxWidth={720}>
+              <Typography variant="h6">Render video</Typography>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label="Lebar" type="number" value={render.width} onChange={(event) => setRender({ ...render, width: Number(event.target.value) })} fullWidth />
+                <TextField label="Tinggi" type="number" value={render.height} onChange={(event) => setRender({ ...render, height: Number(event.target.value) })} fullWidth />
+                <TextField label="FPS" type="number" value={render.fps} onChange={(event) => setRender({ ...render, fps: Number(event.target.value) })} fullWidth />
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label="CRF" type="number" value={render.crf} onChange={(event) => setRender({ ...render, crf: Number(event.target.value) })} fullWidth helperText="Makin kecil makin jernih" />
+                <TextField label="Concurrency" type="number" value={render.concurrency} onChange={(event) => setRender({ ...render, concurrency: Number(event.target.value) })} fullWidth />
+                <FormControl fullWidth>
+                  <InputLabel>Codec</InputLabel>
+                  <Select label="Codec" value={render.codec} onChange={(event) => setRender({ ...render, codec: event.target.value })}>
+                    <MenuItem value="h264">H.264</MenuItem>
+                  </Select>
+                </FormControl>
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label="Path Python" value={render.pythonPath} onChange={(event) => setRender({ ...render, pythonPath: event.target.value })} fullWidth helperText="Mis. python atau C:\\Python312\\python.exe" />
+                <TextField label="Path FFmpeg" value={render.ffmpegPath} onChange={(event) => setRender({ ...render, ffmpegPath: event.target.value })} fullWidth />
+              </Stack>
+              <Button variant="contained" startIcon={<SaveIcon />} onClick={() => saveSection('render', render)} disabled={busy === 'render'} sx={{ alignSelf: 'flex-start' }}>
+                Simpan
+              </Button>
+            </Stack>
+          )}
+
+          {tab === 4 && (
+            <Stack spacing={2.5} maxWidth={720}>
+              <Typography variant="h6">Umum</Typography>
+              <TextField label="Nama aplikasi" value={general.appName} onChange={(event) => setGeneral({ ...general, appName: event.target.value })} fullWidth />
+              <TextField label="Tagline" value={general.tagline ?? ''} onChange={(event) => setGeneral({ ...general, tagline: event.target.value })} fullWidth />
+              <FormControlLabel
+                control={<Switch checked={Boolean(general.allowRegistration)} onChange={(event) => setGeneral({ ...general, allowRegistration: event.target.checked })} />}
+                label="Izinkan pendaftaran publik"
+              />
+              <Button variant="contained" startIcon={<SaveIcon />} onClick={() => saveSection('general', general)} disabled={busy === 'general'} sx={{ alignSelf: 'flex-start' }}>
+                Simpan
+              </Button>
+            </Stack>
+          )}
+        </Box>
+      </Paper>
+
+      <Dialog open={Boolean(brandDialog)} onClose={() => setBrandDialog(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{brandDialog?.id ? 'Edit brand preset' : 'Brand preset baru'}</DialogTitle>
+        <DialogContent>
+          {brandDialog ? (
+            <Stack spacing={2} mt={1}>
+              <TextField label="Nama brand" value={brandDialog.name} onChange={(event) => setBrandDialog({ ...brandDialog, name: event.target.value })} fullWidth />
+              <TextField
+                label="Template subtitle"
+                value={brandDialog.subtitleTemplate}
+                onChange={(event) => setBrandDialog({ ...brandDialog, subtitleTemplate: event.target.value })}
+                helperText="Pakai {brand} dan {scene}"
+                fullWidth
+              />
+              <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
+                {['background', 'secondary', 'accent', 'text'].map((key) => (
+                  <Box key={key} sx={{ flex: '1 1 120px' }}>
+                    <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+                      {key}
+                    </Typography>
+                    <TextField
+                      type="color"
+                      value={brandDialog.palette?.[key] ?? '#000000'}
+                      onChange={(event) => setBrandDialog({
+                        ...brandDialog,
+                        palette: { ...brandDialog.palette, [key]: event.target.value },
+                      })}
+                      fullWidth
+                      size="small"
+                    />
+                  </Box>
+                ))}
+              </Stack>
+
+              <Box>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
+                  <Typography variant="subtitle2">Kategori highlight subtitle</Typography>
+                  <Button
+                    size="small"
+                    startIcon={<AddIcon />}
+                    onClick={() => setBrandDialog({
+                      ...brandDialog,
+                      highlights: {
+                        categories: [...(brandDialog.highlights?.categories ?? []), { name: 'kategori', color: '#ffd166', words: [] }],
+                      },
+                    })}
+                  >
+                    Tambah
+                  </Button>
+                </Stack>
+                <Stack spacing={1.5}>
+                  {(brandDialog.highlights?.categories ?? []).map((category, index) => (
+                    <Stack key={index} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+                      <TextField
+                        size="small"
+                        label="Nama"
+                        value={category.name}
+                        onChange={(event) => {
+                          const categories = [...brandDialog.highlights.categories];
+                          categories[index] = { ...category, name: event.target.value };
+                          setBrandDialog({ ...brandDialog, highlights: { categories } });
+                        }}
+                        sx={{ width: { sm: 130 } }}
+                      />
+                      <TextField
+                        size="small"
+                        type="color"
+                        value={category.color}
+                        onChange={(event) => {
+                          const categories = [...brandDialog.highlights.categories];
+                          categories[index] = { ...category, color: event.target.value };
+                          setBrandDialog({ ...brandDialog, highlights: { categories } });
+                        }}
+                        sx={{ width: { sm: 70 } }}
+                      />
+                      <TextField
+                        size="small"
+                        label="Kata (pisahkan koma)"
+                        value={Array.isArray(category.words) ? category.words.join(', ') : category.words ?? ''}
+                        onChange={(event) => {
+                          const categories = [...brandDialog.highlights.categories];
+                          categories[index] = { ...category, words: event.target.value };
+                          setBrandDialog({ ...brandDialog, highlights: { categories } });
+                        }}
+                        fullWidth
+                      />
+                      <IconButton
+                        color="error"
+                        onClick={() => {
+                          const categories = brandDialog.highlights.categories.filter((_, i) => i !== index);
+                          setBrandDialog({ ...brandDialog, highlights: { categories } });
+                        }}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </Stack>
+                  ))}
+                </Stack>
+              </Box>
+            </Stack>
+          ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 3 }}>
+          <Button onClick={() => setBrandDialog(null)}>Batal</Button>
+          <Button variant="contained" onClick={saveBrand} disabled={busy === 'brand'}>
+            Simpan
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(deleteBrand)} onClose={() => setDeleteBrand(null)}>
+        <DialogTitle>Hapus brand preset?</DialogTitle>
+        <DialogContent>
+          <Typography>“{deleteBrand?.name}” tidak bisa dihapus jika masih dipakai proyek.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteBrand(null)}>Batal</Button>
+          <Button color="error" variant="contained" onClick={confirmDeleteBrand}>
+            Hapus
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar open={Boolean(toast)} autoHideDuration={3000} onClose={() => setToast('')} message={toast} />
+    </Box>
+  );
+}

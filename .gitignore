@@ -1,0 +1,13 @@
+node_modules/
+dist/
+web/dist/
+.env
+.env.local
+workspace/storyforge.db
+workspace/storyforge.db-*
+workspace/projects/
+workspace/bgm/*.mp3
+workspace/bgm/*.wav
+workspace/bgm/*.m4a
+.mlai/tmp/
+.DS_Store
