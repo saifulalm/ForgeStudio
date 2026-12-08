@@ -104,10 +104,56 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS server_errors (
+    id TEXT PRIMARY KEY,
+    method TEXT,
+    path TEXT,
+    status INTEGER NOT NULL DEFAULT 500,
+    message TEXT,
+    stack TEXT,
+    user_id TEXT,
+    actor_email TEXT,
+    body TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS social_accounts (
+    id TEXT PRIMARY KEY,
+    platform TEXT NOT NULL,
+    label TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    access_token TEXT,
+    refresh_token TEXT,
+    token_expires_at TEXT,
+    config TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS social_posts (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    account_id TEXT,
+    caption TEXT,
+    status TEXT NOT NULL DEFAULT 'queued',
+    remote_id TEXT,
+    remote_url TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    published_at TEXT
+  );
+
   CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_jobs_project ON render_jobs(project_id);
   CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+  CREATE INDEX IF NOT EXISTS idx_errors_created ON server_errors(created_at);
+  CREATE INDEX IF NOT EXISTS idx_posts_project ON social_posts(project_id);
+  CREATE INDEX IF NOT EXISTS idx_posts_created ON social_posts(created_at);
 `);
 
 export const q = {
@@ -171,6 +217,8 @@ export const SETTINGS_DEFAULTS = {
     concurrency: 4,
     pythonPath: 'python',
     ffmpegPath: 'ffmpeg',
+    publicBaseUrl: '',
+    youtubePrivacy: 'private',
   },
 };
 

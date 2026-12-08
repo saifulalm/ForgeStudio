@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import authRoutes from './routes/auth.js';
 import projectRoutes from './routes/projects.js';
 import settingsRoutes from './routes/settings.js';
 import adminRoutes from './routes/admin.js';
+import socialRoutes from './routes/social.js';
 
 const PORT = Number(process.env.PORT || 3005);
 const app = express();
@@ -37,6 +39,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/social', socialRoutes);
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
 
@@ -49,9 +52,28 @@ if (fs.existsSync(path.join(webDist, 'index.html'))) {
   console.log('Menyalin UI produksi dari web/dist');
 }
 
-app.use((error, _req, res, _next) => {
+app.use((error, req, res, _next) => {
   console.error('[api]', error);
   const status = error.status || (error.name === 'MulterError' ? 400 : 500);
+  if (status >= 500) {
+    try {
+      q.run(
+        'INSERT INTO server_errors (id, method, path, status, message, stack, user_id, actor_email, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        crypto.randomUUID(),
+        req.method,
+        req.originalUrl,
+        status,
+        error.message || 'unknown error',
+        String(error.stack || '').slice(0, 4000),
+        req.user?.id ?? null,
+        req.user?.email ?? null,
+        JSON.stringify(req.body ?? {}).slice(0, 4000),
+        new Date().toISOString(),
+      );
+    } catch (logError) {
+      console.error('[errors] gagal mencatat error', logError);
+    }
+  }
   res.status(status).json({ error: error.message || 'Terjadi kesalahan di server.' });
 });
 

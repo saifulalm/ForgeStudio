@@ -10,7 +10,7 @@ import {
   requireAuth,
   verifyPassword,
 } from '../auth.js';
-import { getSetting, nowIso, q } from '../db.js';
+import { getSetting, nowIso, q, uid } from '../db.js';
 import { audit } from '../audit.js';
 
 const router = express.Router();
@@ -59,25 +59,48 @@ router.get('/me', (req, res) => {
 });
 
 router.post('/register', (req, res) => {
-  const general = getSetting('general');
-  if (!general.allowRegistration) {
-    return res.status(403).json({ error: 'Pendaftaran ditutup. Minta admin membuatkan akun.' });
-  }
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   const name = String(req.body?.name ?? '').trim();
   const password = String(req.body?.password ?? '');
-  if (!email || !password) return res.status(400).json({ error: 'Email dan password wajib diisi.' });
-  if (password.length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter.' });
 
   try {
+    const general = getSetting('general');
+    if (!general.allowRegistration) {
+      return res.status(403).json({ error: 'Pendaftaran ditutup. Minta admin membuatkan akun.' });
+    }
+    if (!email || !password) return res.status(400).json({ error: 'Email dan password wajib diisi.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Email tidak valid.' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter.' });
+
     const user = createUser({ email, name, password, role: 'user' });
     const { token } = createSession(user.id, req.headers['user-agent']);
     res.cookie(SESSION_COOKIE, token, cookieOptions);
     req.user = user;
     audit(req, 'auth.register', user.email);
-    res.status(201).json({ user });
+    return res.status(201).json({ user });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    const message = String(error?.message ?? '');
+    if (/sudah terdaftar|UNIQUE constraint/i.test(message)) {
+      return res.status(409).json({ error: 'Email sudah terdaftar. Silakan masuk atau pakai email lain.' });
+    }
+    if (/tidak valid|minimal/i.test(message)) {
+      return res.status(400).json({ error: message });
+    }
+    if (/SQLITE_BUSY|database is locked/i.test(message)) {
+      return res.status(503).json({ error: 'Database sedang sibuk. Coba lagi beberapa detik.' });
+    }
+    console.error('[register]', error);
+    try {
+      q.run(
+        'INSERT INTO server_errors (id, method, path, status, message, stack, user_id, actor_email, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        uid(), 'POST', '/api/auth/register', 500, message,
+        String(error?.stack ?? '').slice(0, 4000), null, email || null,
+        JSON.stringify({ name }).slice(0, 500), nowIso(),
+      );
+    } catch (logError) {
+      console.error('[register] gagal mencatat error', logError);
+    }
+    return res.status(500).json({ error: 'Pendaftaran gagal karena kesalahan server.', detail: message.slice(0, 200) });
   }
 });
 

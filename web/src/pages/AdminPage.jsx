@@ -12,6 +12,7 @@ import {
   FormControl,
   IconButton,
   InputLabel,
+  Link,
   MenuItem,
   Paper,
   Select,
@@ -52,6 +53,8 @@ export default function AdminPage() {
   const [jobs, setJobs] = useState([]);
   const [logs, setLogs] = useState([]);
   const [system, setSystem] = useState(null);
+  const [posts, setPosts] = useState([]);
+  const [serverErrors, setServerErrors] = useState([]);
   const [userDialog, setUserDialog] = useState(null);
   const [resetUser, setResetUser] = useState(null);
   const [resetPassword, setResetPassword] = useState('');
@@ -61,13 +64,15 @@ export default function AdminPage() {
 
   const load = async () => {
     try {
-      const [statsRes, usersRes, projectsRes, jobsRes, auditRes, systemRes] = await Promise.all([
+      const [statsRes, usersRes, projectsRes, jobsRes, auditRes, systemRes, postsRes, errorsRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/admin/projects'),
         api.get('/admin/jobs'),
         api.get('/admin/audit', { params: { limit: 120 } }),
         api.get('/admin/system'),
+        api.get('/admin/posts'),
+        api.get('/admin/errors', { params: { limit: 50 } }),
       ]);
       setStats(statsRes.data);
       setUsers(usersRes.data.users ?? []);
@@ -75,6 +80,8 @@ export default function AdminPage() {
       setJobs(jobsRes.data.jobs ?? []);
       setLogs(auditRes.data.logs ?? []);
       setSystem(systemRes.data);
+      setPosts(postsRes.data.posts ?? []);
+      setServerErrors(errorsRes.data.errors ?? []);
       setError('');
     } catch (err) {
       setError(errorMessage(err));
@@ -86,6 +93,16 @@ export default function AdminPage() {
   useEffect(() => {
     load();
   }, []);
+
+  const clearErrors = async () => {
+    try {
+      await api.delete('/admin/errors');
+      setServerErrors([]);
+      setToast('Log error dibersihkan.');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
 
   const saveUser = async () => {
     if (!userDialog) return;
@@ -185,6 +202,8 @@ export default function AdminPage() {
           <Tab label="Render" />
           <Tab label="Audit" />
           <Tab label="Sistem" />
+          <Tab label="Publikasi" />
+          <Tab label="Error 500" />
         </Tabs>
 
         <Box sx={{ p: { xs: 2, md: 3 } }}>
@@ -437,6 +456,104 @@ export default function AdminPage() {
               ))}
             </Stack>
           ) : null}
+
+          {tab === 6 && (
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Proyek</TableCell>
+                    <TableCell>Platform</TableCell>
+                    <TableCell>Status</TableCell>
+                    <TableCell>Hasil</TableCell>
+                    <TableCell>Waktu</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {posts.map((post) => (
+                    <TableRow key={post.id} hover>
+                      <TableCell>
+                        <Typography variant="body2" noWrap sx={{ maxWidth: 240 }}>
+                          {post.projectTitle ?? post.projectId}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {post.userEmail}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Chip size="small" variant="outlined" label={post.platform} />
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={post.status}
+                          color={post.status === 'published' ? 'success' : post.status === 'failed' ? 'error' : 'default'}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 360 }}>
+                        {post.remoteUrl ? (
+                          <Link href={post.remoteUrl} target="_blank" rel="noreferrer" variant="caption">
+                            {post.remoteUrl}
+                          </Link>
+                        ) : (
+                          <Typography variant="caption" color="error" noWrap display="block">
+                            {post.error ?? '—'}
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>{formatDate(post.createdAt)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+
+          {tab === 7 && (
+            <Box>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
+                <Typography variant="body2" color="text.secondary">
+                  Error 5xx yang dicatat server beserta rute dan user pelakunya.
+                </Typography>
+                <Button size="small" color="error" onClick={clearErrors} disabled={!serverErrors.length}>
+                  Bersihkan log
+                </Button>
+              </Stack>
+              <TableContainer sx={{ maxHeight: 560 }}>
+                <Table size="small" stickyHeader>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Waktu</TableCell>
+                      <TableCell>Rute</TableCell>
+                      <TableCell>User</TableCell>
+                      <TableCell>Pesan</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {serverErrors.map((item) => (
+                      <TableRow key={item.id} hover>
+                        <TableCell>{formatDate(item.createdAt)}</TableCell>
+                        <TableCell>
+                          <Typography variant="caption">
+                            {item.method} {item.path}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>{item.actorEmail ?? '—'}</TableCell>
+                        <TableCell sx={{ maxWidth: 420 }}>
+                          <Typography variant="caption" color="error" display="block">
+                            {item.message}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" noWrap display="block">
+                            {item.stack ?? ''}
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Box>
+          )}
         </Box>
       </Paper>
 

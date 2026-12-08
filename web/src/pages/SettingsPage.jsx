@@ -59,6 +59,9 @@ export default function SettingsPage() {
   const [testResult, setTestResult] = useState('');
   const [previewAudio, setPreviewAudio] = useState('');
   const [busy, setBusy] = useState('');
+  const [socialAccounts, setSocialAccounts] = useState([]);
+  const [socialPlatforms, setSocialPlatforms] = useState([]);
+  const [socialDialog, setSocialDialog] = useState(null);
 
   const applySettings = (payload) => {
     setAi(payload.ai);
@@ -69,14 +72,17 @@ export default function SettingsPage() {
 
   const load = async () => {
     try {
-      const [settingsResponse, brandsResponse, bgmResponse] = await Promise.all([
+      const [settingsResponse, brandsResponse, bgmResponse, socialResponse] = await Promise.all([
         api.get('/settings'),
         api.get('/settings/brands'),
         api.get('/settings/bgm'),
+        api.get('/social/platforms'),
       ]);
       applySettings(settingsResponse.data);
       setBrands(brandsResponse.data.brands ?? []);
       setBgm(bgmResponse.data.files ?? []);
+      setSocialPlatforms(socialResponse.data.platforms ?? []);
+      setSocialAccounts(socialResponse.data.accounts ?? []);
       setError('');
     } catch (err) {
       setError(errorMessage(err));
@@ -88,6 +94,42 @@ export default function SettingsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  const saveSocialAccount = async () => {
+    if (!socialDialog) return;
+    setBusy('social');
+    try {
+      const payload = {
+        label: socialDialog.label,
+        accountName: socialDialog.accountName,
+        config: socialDialog.config ?? {},
+      };
+      if (socialDialog.accessToken) payload.accessToken = socialDialog.accessToken;
+      if (socialDialog.refreshToken) payload.refreshToken = socialDialog.refreshToken;
+      if (socialDialog.id) {
+        await api.put(`/social/accounts/${socialDialog.id}`, payload);
+      } else {
+        await api.post('/social/accounts', { ...payload, platform: socialDialog.platform });
+      }
+      setSocialDialog(null);
+      setToast('Akun sosial disimpan.');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const deleteSocialAccount = async (id) => {
+    try {
+      await api.delete(`/social/accounts/${id}`);
+      setToast('Akun sosial dihapus.');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
 
   const saveSection = async (key, value) => {
     setBusy(key);
@@ -222,6 +264,7 @@ export default function SettingsPage() {
           <Tab label="Suara & BGM" />
           <Tab label="Render" />
           <Tab label="Umum" />
+          <Tab label="Sosial" />
         </Tabs>
 
         <Box sx={{ p: { xs: 2, md: 3 } }}>
@@ -444,8 +487,106 @@ export default function SettingsPage() {
               </Button>
             </Stack>
           )}
+
+          {tab === 5 && (
+            <Stack spacing={2.5} maxWidth={860}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <Box>
+                  <Typography variant="h6">Akun media sosial</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Token disimpan terenkripsi. Publikasi memakai akun aktif per platform.
+                  </Typography>
+                </Box>
+                <Button variant="contained" startIcon={<AddIcon />} onClick={() => setSocialDialog({ platform: 'youtube', label: '', accountName: '', accessToken: '', config: {} })}>
+                  Tambah akun
+                </Button>
+              </Stack>
+              {socialAccounts.length === 0 ? (
+                <Alert severity="info">Belum ada akun terhubung. Tambahkan token platform untuk bisa publikasi.</Alert>
+              ) : (
+                <Stack spacing={1.5}>
+                  {socialAccounts.map((account) => (
+                    <Paper key={account.id} variant="outlined" sx={{ p: 2, borderColor: 'rgba(255,255,255,0.08)' }}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2} flexWrap="wrap" useFlexGap>
+                        <Box>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <Chip size="small" label={socialPlatforms.find((item) => item.key === account.platform)?.label ?? account.platform} />
+                            <Typography>{account.label}</Typography>
+                            <Chip size="small" variant="outlined" label={account.status} color={account.status === 'active' ? 'success' : 'default'} />
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary">
+                            {account.accountName} · token {account.hasToken ? 'tersimpan' : 'belum ada'}
+                          </Typography>
+                        </Box>
+                        <Stack direction="row" spacing={1}>
+                          <IconButton onClick={() => setSocialDialog({ ...account, accessToken: '', refreshToken: '', config: account.config ?? {} })}>
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                          <IconButton color="error" onClick={() => deleteSocialAccount(account.id)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Stack>
+                      </Stack>
+                    </Paper>
+                  ))}
+                </Stack>
+              )}
+            </Stack>
+          )}
         </Box>
       </Paper>
+
+      <Dialog open={Boolean(socialDialog)} onClose={() => setSocialDialog(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{socialDialog?.id ? 'Edit akun sosial' : 'Akun sosial baru'}</DialogTitle>
+        <DialogContent>
+          {socialDialog ? (
+            <Stack spacing={2} mt={1}>
+              <FormControl fullWidth disabled={Boolean(socialDialog.id)}>
+                <InputLabel>Platform</InputLabel>
+                <Select
+                  label="Platform"
+                  value={socialDialog.platform}
+                  onChange={(event) => setSocialDialog({ ...socialDialog, platform: event.target.value, config: {} })}
+                >
+                  {socialPlatforms.map((item) => (
+                    <MenuItem key={item.key} value={item.key}>
+                      {item.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <TextField label="Label akun" value={socialDialog.label} onChange={(event) => setSocialDialog({ ...socialDialog, label: event.target.value })} fullWidth />
+              <TextField label="Nama akun / channel" value={socialDialog.accountName} onChange={(event) => setSocialDialog({ ...socialDialog, accountName: event.target.value })} fullWidth />
+              <TextField
+                label="Access token"
+                value={socialDialog.accessToken}
+                onChange={(event) => setSocialDialog({ ...socialDialog, accessToken: event.target.value })}
+                helperText={socialDialog.id ? 'Kosongkan untuk mempertahankan token lama.' : 'Token disimpan terenkripsi AES-256-GCM.'}
+                fullWidth
+              />
+              {(socialPlatforms.find((item) => item.key === socialDialog.platform)?.fields ?? []).map((field) => (
+                <TextField
+                  key={field.key}
+                  label={field.label}
+                  required={field.required}
+                  value={socialDialog.config?.[field.key] ?? ''}
+                  onChange={(event) => setSocialDialog({ ...socialDialog, config: { ...socialDialog.config, [field.key]: event.target.value } })}
+                  fullWidth
+                />
+              ))}
+              <Typography variant="caption" color="text.secondary">
+                {socialPlatforms.find((item) => item.key === socialDialog.platform)?.hint}
+              </Typography>
+            </Stack>
+          ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSocialDialog(null)}>Batal</Button>
+          <Button variant="contained" onClick={saveSocialAccount} disabled={busy === 'social'}>
+            Simpan
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={Boolean(brandDialog)} onClose={() => setBrandDialog(null)} maxWidth="sm" fullWidth>
         <DialogTitle>{brandDialog?.id ? 'Edit brand preset' : 'Brand preset baru'}</DialogTitle>

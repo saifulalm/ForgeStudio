@@ -28,6 +28,7 @@ import MovieIcon from '@mui/icons-material/Movie';
 import SaveIcon from '@mui/icons-material/Save';
 import AddIcon from '@mui/icons-material/Add';
 import DownloadIcon from '@mui/icons-material/Download';
+import ShareIcon from '@mui/icons-material/Share';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { Player } from '@remotion/player';
 import { DynamicStoryVideo } from '@storyforge/remotion/DynamicStoryVideo';
@@ -36,6 +37,7 @@ import { io } from 'socket.io-client';
 import { api, errorMessage, formatDate } from '../api.js';
 import { statusMeta } from '../constants.js';
 import SceneEditor from '../components/SceneEditor.jsx';
+import PublishDialog from '../components/PublishDialog.jsx';
 
 export default function ProjectPage() {
   const { id } = useParams();
@@ -54,6 +56,7 @@ export default function ProjectPage() {
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -255,6 +258,9 @@ export default function ProjectPage() {
           </Stack>
         </Box>
         <Stack direction="row" spacing={1}>
+          <Button variant="outlined" startIcon={<ShareIcon />} onClick={() => setPublishOpen(true)}>
+            Publikasi
+          </Button>
           <Button variant="contained" startIcon={<SaveIcon />} onClick={save} disabled={saving || scenes.length === 0}>
             {saving ? 'Menyimpan…' : 'Simpan'}
           </Button>
@@ -464,6 +470,8 @@ export default function ProjectPage() {
           ) : null}
         </Box>
       </Box>
+
+      <PublishDialog open={publishOpen} onClose={() => setPublishOpen(false)} project={data?.project} />
 
       <Dialog open={deleteOpen} onClose={() => setDeleteOpen(false)}>
         <DialogTitle>Hapus proyek ini?</DialogTitle>

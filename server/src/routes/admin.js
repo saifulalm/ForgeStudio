@@ -43,6 +43,13 @@ router.get('/stats', (_req, res) => {
       total: count('SELECT COUNT(*) AS total FROM render_jobs'),
       byStatus: Object.fromEntries(jobByStatus.map((row) => [row.status, Number(row.total)])),
     },
+    social: {
+      accounts: count('SELECT COUNT(*) AS total FROM social_accounts'),
+      posts: count('SELECT COUNT(*) AS total FROM social_posts'),
+      published: count("SELECT COUNT(*) AS total FROM social_posts WHERE status = 'published'"),
+      failed: count("SELECT COUNT(*) AS total FROM social_posts WHERE status = 'failed'"),
+      errors: count('SELECT COUNT(*) AS total FROM server_errors'),
+    },
     storage: {
       projectsBytes: dirSize(PROJECTS_DIR),
       dbBytes: fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0,
@@ -241,6 +248,55 @@ router.get('/system', async (_req, res) => {
     dbBytes: fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0,
     projectsBytes: dirSize(PROJECTS_DIR),
   });
+});
+
+router.get('/posts', (_req, res) => {
+  const rows = q.all(
+    `SELECT p.*, pr.title AS project_title, u.email AS user_email
+     FROM social_posts p
+     LEFT JOIN projects pr ON pr.id = p.project_id
+     LEFT JOIN users u ON u.id = p.user_id
+     ORDER BY p.created_at DESC LIMIT 200`,
+  );
+  res.json({
+    posts: rows.map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      projectTitle: row.project_title,
+      userEmail: row.user_email,
+      platform: row.platform,
+      caption: row.caption,
+      status: row.status,
+      remoteUrl: row.remote_url,
+      error: row.error,
+      createdAt: row.created_at,
+      publishedAt: row.published_at,
+    })),
+  });
+});
+
+router.get('/errors', (req, res) => {
+  const limit = Math.min(200, Math.max(10, Number(req.query.limit) || 50));
+  const rows = q.all('SELECT * FROM server_errors ORDER BY created_at DESC LIMIT ?', limit);
+  res.json({
+    errors: rows.map((row) => ({
+      id: row.id,
+      method: row.method,
+      path: row.path,
+      status: row.status,
+      message: row.message,
+      stack: row.stack,
+      actorEmail: row.actor_email,
+      body: parseJson(row.body, null),
+      createdAt: row.created_at,
+    })),
+  });
+});
+
+router.delete('/errors', (req, res) => {
+  q.run('DELETE FROM server_errors');
+  audit(req, 'admin.errors.clear');
+  res.json({ ok: true });
 });
 
 export default router;
