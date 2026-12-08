@@ -13,3 +13,4 @@ workspace/bgm/*.wav
 workspace/bgm/*.m4a
 .mlai/tmp/
 .DS_Store
+.mlai/
