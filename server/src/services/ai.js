@@ -9,6 +9,7 @@ export function aiConfig() {
     apiKey: process.env.OPENAI_API_KEY || stored.apiKey || '',
     model: process.env.OPENAI_MODEL || stored.model || 'gpt-4o-mini',
     temperature: Number(stored.temperature ?? 0.8),
+    maxTokens: Number(stored.maxTokens ?? 1600),
     systemPrompt: stored.systemPrompt,
     configured: Boolean(process.env.OPENAI_API_KEY || stored.apiKey),
   };
@@ -68,6 +69,7 @@ async function requestStoryboard(config, prompt) {
   const completion = await client.chat.completions.create({
     model: config.model,
     temperature: Math.min(1.2, Math.max(0, config.temperature)),
+    max_tokens: Math.min(8000, Math.max(256, config.maxTokens || 1600)),
     response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: config.systemPrompt || 'Balas hanya dengan JSON valid.' },
@@ -112,6 +114,7 @@ export async function testAiConnection() {
   const config = aiConfig();
   if (!config.apiKey) throw new Error('API key kosong.');
   const client = clientFor(config);
+  const startedAt = Date.now();
   const completion = await client.chat.completions.create({
     model: config.model,
     max_tokens: 16,
@@ -121,5 +124,31 @@ export async function testAiConnection() {
     model: completion.model ?? config.model,
     reply: completion.choices?.[0]?.message?.content?.trim() ?? '',
     baseUrl: config.baseUrl,
+    latencyMs: Date.now() - startedAt,
+    usage: completion.usage ?? null,
+  };
+}
+
+export async function listAiModels() {
+  const config = aiConfig();
+  if (!config.apiKey) throw new Error('API key kosong.');
+  const client = clientFor(config);
+  const response = await client.models.list();
+  const models = (response.data ?? [])
+    .map((item) => item.id)
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  return { baseUrl: config.baseUrl, models };
+}
+
+export async function previewStoryboard({ topic, duration = 30 }) {
+  const config = aiConfig();
+  if (!config.apiKey) throw new Error('API key belum diatur. Simpan API key di menu AI.');
+  const startedAt = Date.now();
+  const storyboard = await requestStoryboard(config, buildPrompt({ mode: 'topic', topic, duration, preset: null }));
+  return {
+    storyboard,
+    latencyMs: Date.now() - startedAt,
+    model: config.model,
   };
 }

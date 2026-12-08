@@ -14,7 +14,7 @@ import {
 } from '../db.js';
 import { requireAdmin, requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
-import { testAiConnection } from '../services/ai.js';
+import { testAiConnection, listAiModels, previewStoryboard } from '../services/ai.js';
 import { probeVoice } from '../services/tts.js';
 
 const router = express.Router();
@@ -88,13 +88,33 @@ router.put('/:key', requireAdmin, (req, res) => {
   res.json(settingsPayload());
 });
 
-router.post('/ai/test', requireAdmin, async (_req, res) => {
+router.post('/ai/test', requireAdmin, async (req, res) => {
   try {
     const result = await testAiConnection();
     audit(req, 'settings.ai.test', 'ai', { ok: true });
     res.json(result);
   } catch (error) {
     audit(req, 'settings.ai.test', 'ai', { ok: false });
+    res.status(502).json({ error: String(error.message ?? error) });
+  }
+});
+
+router.get('/ai/models', requireAdmin, async (_req, res) => {
+  try {
+    res.json(await listAiModels());
+  } catch (error) {
+    res.status(502).json({ error: String(error.message ?? error) });
+  }
+});
+
+router.post('/ai/playground', requireAdmin, async (req, res) => {
+  const topic = String(req.body?.topic ?? '').trim();
+  if (topic.length < 3) return res.status(400).json({ error: 'Topik minimal 3 karakter.' });
+  try {
+    const result = await previewStoryboard({ topic, duration: Number(req.body?.duration) || 30 });
+    audit(req, 'settings.ai.playground', topic.slice(0, 80), { scenes: result.storyboard?.scenes?.length ?? 0 });
+    res.json(result);
+  } catch (error) {
     res.status(502).json({ error: String(error.message ?? error) });
   }
 });

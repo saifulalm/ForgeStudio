@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -35,6 +36,25 @@ import SaveIcon from '@mui/icons-material/Save';
 import { api, errorMessage } from '../api.js';
 import { VOICES } from '../constants.js';
 
+const PROMPT_PRESETS = [
+  {
+    label: 'Sinematik',
+    text: 'Kamu penulis naskah video vertikal sinematik berbahasa Indonesia. Setiap scene punya detail visual konkret, ritme tenang, dan akhir yang menyentuh. Balas hanya JSON valid.',
+  },
+  {
+    label: 'Dokumenter',
+    text: 'Kamu penulis naskah dokumenter pendek berbahasa Indonesia. Gunakan fakta, sudut pandang narator, dan struktur sebab-akibat. Balas hanya JSON valid.',
+  },
+  {
+    label: 'Edukasi',
+    text: 'Kamu penulis naskah edukasi 30 detik berbahasa Indonesia. Satu ide per scene, bahasa sederhana, penjelasan konkret. Balas hanya JSON valid.',
+  },
+  {
+    label: 'Horor halus',
+    text: 'Kamu penulis cerita horor halus berbahasa Indonesia tanpa jumpscare murah. Bangun ketegangan lewat detail kecil dan keheningan. Balas hanya JSON valid.',
+  },
+];
+
 const emptyBrand = {
   name: '',
   subtitleTemplate: '{brand} • {scene}',
@@ -57,6 +77,8 @@ export default function SettingsPage() {
   const [brandDialog, setBrandDialog] = useState(null);
   const [deleteBrand, setDeleteBrand] = useState(null);
   const [testResult, setTestResult] = useState('');
+  const [aiModels, setAiModels] = useState([]);
+  const [playground, setPlayground] = useState({ topic: '', busy: false, result: null, error: '' });
   const [previewAudio, setPreviewAudio] = useState('');
   const [busy, setBusy] = useState('');
   const [socialAccounts, setSocialAccounts] = useState([]);
@@ -150,11 +172,35 @@ export default function SettingsPage() {
     setTestResult('');
     try {
       const { data } = await api.post('/settings/ai/test');
-      setTestResult(`Berhasil · model ${data.model} · balasan: ${data.reply || '(kosong)'}`);
+      setTestResult(`Berhasil · ${data.model} · ${data.latencyMs} ms · balasan: ${data.reply || '(kosong)'}`);
     } catch (err) {
       setTestResult(errorMessage(err));
     } finally {
       setBusy('');
+    }
+  };
+
+  const loadAiModels = async () => {
+    setBusy('ai-models');
+    try {
+      const { data } = await api.get('/settings/ai/models');
+      setAiModels(data.models ?? []);
+      setTestResult(`Berhasil memuat ${data.models?.length ?? 0} model dari ${data.baseUrl}`);
+    } catch (err) {
+      setTestResult(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const runPlayground = async () => {
+    if (playground.topic.trim().length < 3) return;
+    setPlayground((current) => ({ ...current, busy: true, error: '', result: null }));
+    try {
+      const { data } = await api.post('/settings/ai/playground', { topic: playground.topic, duration: 30 });
+      setPlayground((current) => ({ ...current, busy: false, result: data }));
+    } catch (err) {
+      setPlayground((current) => ({ ...current, busy: false, error: errorMessage(err) }));
     }
   };
 
@@ -269,44 +315,147 @@ export default function SettingsPage() {
 
         <Box sx={{ p: { xs: 2, md: 3 } }}>
           {tab === 0 && (
-            <Stack spacing={2.5} maxWidth={720}>
-              <Typography variant="h6">Koneksi model AI</Typography>
-              <TextField label="Base URL" value={ai.baseUrl} onChange={(event) => setAi({ ...ai, baseUrl: event.target.value })} fullWidth />
-              <TextField
-                label="API key"
-                value={ai.apiKey}
-                onChange={(event) => setAi({ ...ai, apiKey: event.target.value })}
-                fullWidth
-                helperText={ai.hasKey ? 'Kosongkan untuk mempertahankan key yang tersimpan.' : 'Belum ada key tersimpan.'}
-              />
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField label="Model" value={ai.model} onChange={(event) => setAi({ ...ai, model: event.target.value })} fullWidth />
-                <TextField
-                  label="Temperature"
-                  type="number"
-                  value={ai.temperature}
-                  onChange={(event) => setAi({ ...ai, temperature: event.target.value })}
-                  inputProps={{ step: 0.1, min: 0, max: 1.5 }}
-                  sx={{ maxWidth: { sm: 180 } }}
-                />
-              </Stack>
-              <TextField
-                label="System prompt"
-                value={ai.systemPrompt}
-                onChange={(event) => setAi({ ...ai, systemPrompt: event.target.value })}
-                multiline
-                minRows={4}
-                fullWidth
-              />
-              {testResult ? <Alert severity={testResult.startsWith('Berhasil') ? 'success' : 'error'}>{testResult}</Alert> : null}
-              <Stack direction="row" spacing={1.5}>
-                <Button variant="contained" startIcon={<SaveIcon />} onClick={() => saveSection('ai', ai)} disabled={busy === 'ai'}>
-                  Simpan
-                </Button>
-                <Button variant="outlined" onClick={testAi} disabled={busy === 'ai-test'}>
-                  {busy === 'ai-test' ? 'Menguji…' : 'Tes koneksi'}
-                </Button>
-              </Stack>
+            <Stack spacing={3} maxWidth={860}>
+              <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
+                  <Box>
+                    <Typography variant="overline" color="text.secondary">Koneksi</Typography>
+                    <Typography variant="h6">Provider AI</Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Endpoint OpenAI-compatible, misalnya ai.bluepack.my.id.
+                    </Typography>
+                  </Box>
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={ai.apiKey || ai.hasKey ? 'success' : 'default'}
+                    label={ai.apiKey || ai.hasKey ? 'Key tersimpan' : 'Belum ada key'}
+                  />
+                </Stack>
+                <Stack spacing={2} mt={2.5}>
+                  <TextField
+                    label="Base URL"
+                    value={ai.baseUrl}
+                    onChange={(event) => setAi({ ...ai, baseUrl: event.target.value })}
+                    placeholder="https://ai.bluepack.my.id/v1"
+                    helperText="Berakhir di /v1, tanpa /chat/completions."
+                    fullWidth
+                    inputProps={{ sx: { fontFamily: 'monospace', fontSize: 14 } }}
+                  />
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField
+                      label="API key"
+                      type="password"
+                      value={ai.apiKey}
+                      onChange={(event) => setAi({ ...ai, apiKey: event.target.value })}
+                      helperText={ai.hasKey ? 'Kosongkan untuk mempertahankan key tersimpan.' : 'Belum ada key tersimpan.'}
+                      fullWidth
+                    />
+                    <TextField label="Model" value={ai.model} onChange={(event) => setAi({ ...ai, model: event.target.value })} fullWidth />
+                  </Stack>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    <Button size="small" variant="outlined" onClick={loadAiModels} disabled={busy === 'ai-models'}>
+                      {busy === 'ai-models' ? 'Memuat…' : 'Muat model'}
+                    </Button>
+                    <Button size="small" variant="outlined" onClick={testAi} disabled={busy === 'ai-test'}>
+                      {busy === 'ai-test' ? 'Menguji…' : 'Tes koneksi'}
+                    </Button>
+                    <Button size="small" variant="contained" startIcon={<SaveIcon />} onClick={() => saveSection('ai', ai)} disabled={busy === 'ai'}>
+                      Simpan
+                    </Button>
+                  </Stack>
+                  {aiModels.length ? (
+                    <Autocomplete
+                      options={aiModels}
+                      value={ai.model || null}
+                      onChange={(_, value) => setAi({ ...ai, model: value || '' })}
+                      freeSolo
+                      renderInput={(params) => <TextField {...params} label="Model tersedia" />}
+                    />
+                  ) : null}
+                  {testResult ? <Alert severity={testResult.startsWith('Berhasil') ? 'success' : 'error'}>{testResult}</Alert> : null}
+                </Stack>
+              </Paper>
+
+              <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>
+                <Typography variant="overline" color="text.secondary">Perilaku</Typography>
+                <Typography variant="h6">Nada & batas keluaran</Typography>
+                <Stack spacing={3} mt={2.5}>
+                  <Box>
+                    <Stack direction="row" justifyContent="space-between">
+                      <Typography variant="body2">Temperature</Typography>
+                      <Typography variant="body2" color="text.secondary">{Number(ai.temperature).toFixed(1)}</Typography>
+                    </Stack>
+                    <Slider
+                      value={Number(ai.temperature) || 0}
+                      min={0}
+                      max={1.5}
+                      step={0.1}
+                      marks={[{ value: 0, label: '0' }, { value: 0.8, label: '0.8' }, { value: 1.5, label: '1.5' }]}
+                      onChange={(_, value) => setAi({ ...ai, temperature: value })}
+                    />
+                  </Box>
+                  <TextField
+                    label="Max tokens"
+                    type="number"
+                    value={ai.maxTokens ?? 1600}
+                    onChange={(event) => setAi({ ...ai, maxTokens: Number(event.target.value) })}
+                    inputProps={{ min: 256, max: 8000, step: 64 }}
+                    sx={{ maxWidth: 200 }}
+                  />
+                  <TextField
+                    label="System prompt"
+                    value={ai.systemPrompt}
+                    onChange={(event) => setAi({ ...ai, systemPrompt: event.target.value })}
+                    multiline
+                    minRows={4}
+                    fullWidth
+                  />
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {PROMPT_PRESETS.map((preset) => (
+                      <Chip
+                        key={preset.label}
+                        label={preset.label}
+                        variant="outlined"
+                        clickable
+                        onClick={() => setAi({ ...ai, systemPrompt: preset.text })}
+                      />
+                    ))}
+                  </Stack>
+                  <Button variant="contained" startIcon={<SaveIcon />} onClick={() => saveSection('ai', ai)} disabled={busy === 'ai'} sx={{ alignSelf: 'flex-start' }}>
+                    Simpan perilaku
+                  </Button>
+                </Stack>
+              </Paper>
+
+              <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, borderRadius: 3 }}>
+                <Typography variant="overline" color="text.secondary">Playground</Typography>
+                <Typography variant="h6">Uji prompt jadi storyboard</Typography>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} mt={2}>
+                  <TextField
+                    fullWidth
+                    label="Topik"
+                    value={playground.topic}
+                    onChange={(event) => setPlayground((current) => ({ ...current, topic: event.target.value }))}
+                  />
+                  <Button variant="outlined" startIcon={<PlayArrowIcon />} onClick={runPlayground} disabled={playground.busy}>
+                    {playground.busy ? 'Membuat…' : 'Coba'}
+                  </Button>
+                </Stack>
+                {playground.error ? <Alert severity="error" sx={{ mt: 2 }}>{playground.error}</Alert> : null}
+                {playground.result ? (
+                  <Stack spacing={1} mt={2}>
+                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                      <Chip size="small" label={playground.result.storyboard?.title ?? 'Storyboard'} />
+                      <Chip size="small" variant="outlined" label={`${playground.result.latencyMs} ms`} />
+                      <Chip size="small" variant="outlined" label={`${playground.result.storyboard?.scenes?.length ?? 0} scene`} />
+                    </Stack>
+                    <Typography variant="body2" color="text.secondary">
+                      {playground.result.storyboard?.logline ?? ''}
+                    </Typography>
+                  </Stack>
+                ) : null}
+              </Paper>
             </Stack>
           )}
 

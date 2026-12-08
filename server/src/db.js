@@ -192,10 +192,11 @@ export const SETTINGS_DEFAULTS = {
     tagline: 'Dari ide jadi film pendek vertikal.',
   },
   ai: {
-    baseUrl: 'https://api.openai.com/v1',
+    baseUrl: 'https://ai.bluepack.my.id/v1',
     apiKey: '',
     model: 'gpt-4o-mini',
     temperature: 0.8,
+    maxTokens: 1600,
     systemPrompt:
       'Kamu adalah penulis naskah video pendek vertikal berbahasa Indonesia. ' +
       'Selalu balas dengan JSON valid tanpa penjelasan tambahan.',
