@@ -22,6 +22,13 @@ function publicUser(user) {
     name: user.name,
     role: user.role,
     status: user.status,
+    preferences: (() => {
+      try {
+        return JSON.parse(user.preferences || '{}');
+      } catch {
+        return {};
+      }
+    })(),
     createdAt: user.created_at ?? user.createdAt,
     lastLoginAt: user.last_login_at ?? user.lastLoginAt,
   };
@@ -110,6 +117,24 @@ router.patch('/profile', requireAuth, (req, res) => {
   q.run('UPDATE users SET name = ? WHERE id = ?', name.slice(0, 80), req.user.id);
   audit(req, 'auth.profile.update', req.user.email);
   res.json({ user: { ...req.user, name: name.slice(0, 80) } });
+});
+
+router.patch('/preferences', requireAuth, (req, res) => {
+  const allowed = ['defaultVoice', 'defaultMode', 'captionSuffix', 'autosave', 'reduceMotion'];
+  const current = (() => {
+    try {
+      return JSON.parse(q.get('SELECT preferences FROM users WHERE id = ?', req.user.id)?.preferences || '{}');
+    } catch {
+      return {};
+    }
+  })();
+  const next = { ...current };
+  for (const key of allowed) {
+    if (req.body?.[key] !== undefined) next[key] = req.body[key];
+  }
+  q.run('UPDATE users SET preferences = ? WHERE id = ?', JSON.stringify(next), req.user.id);
+  audit(req, 'auth.preferences.update', req.user.email, next);
+  res.json({ preferences: next });
 });
 
 router.post('/password', requireAuth, (req, res) => {

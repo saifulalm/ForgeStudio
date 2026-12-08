@@ -105,7 +105,11 @@ router.get('/posts', requireAuth, (req, res) => {
     where.push('user_id = ?');
     params.push(req.user.id);
   }
-  const sql = `SELECT * FROM social_posts ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 100`;
+  const sql = `SELECT p.*, pr.title AS project_title
+    FROM social_posts p
+    LEFT JOIN projects pr ON pr.id = p.project_id
+    ${where.length ? 'WHERE ' + where.map((clause) => clause.replace(/^user_id/, 'p.user_id').replace(/^project_id/, 'p.project_id')).join(' AND ') : ''}
+    ORDER BY p.created_at DESC LIMIT 100`;
   res.json({ posts: q.all(sql, ...params).map(mapPost) });
 });
 

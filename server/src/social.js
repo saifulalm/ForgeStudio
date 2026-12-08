@@ -342,6 +342,7 @@ export function mapPost(row) {
   return {
     id: row.id,
     projectId: row.project_id,
+    projectTitle: row.project_title ?? null,
     userId: row.user_id,
     platform: row.platform,
     accountId: row.account_id,

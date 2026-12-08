@@ -23,6 +23,7 @@ import MovieIcon from '@mui/icons-material/Movie';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 import SettingsIcon from '@mui/icons-material/Settings';
 import PersonIcon from '@mui/icons-material/Person';
+import SendIcon from '@mui/icons-material/Send';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext.jsx';
@@ -37,11 +38,24 @@ export default function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const items = [
-    { to: '/', label: 'Proyek', icon: <MovieIcon /> },
-    ...(user?.role === 'admin' ? [{ to: '/admin', label: 'Admin Panel', icon: <AdminPanelSettingsIcon /> }] : []),
-    ...(user?.role === 'admin' ? [{ to: '/settings', label: 'Settings', icon: <SettingsIcon /> }] : []),
-    { to: '/profile', label: 'Profil', icon: <PersonIcon /> },
+  const groups = [
+    {
+      label: 'Konten',
+      items: [
+        { to: '/', label: 'Proyek', icon: <MovieIcon /> },
+        { to: '/publish', label: 'Publikasi', icon: <SendIcon /> },
+      ],
+    },
+    {
+      label: 'Akun',
+      items: [
+        { to: '/profile', label: 'Profil', icon: <PersonIcon /> },
+        { to: '/settings', label: 'Pengaturan', icon: <SettingsIcon /> },
+      ],
+    },
+    ...(user?.role === 'admin'
+      ? [{ label: 'Admin', items: [{ to: '/admin', label: 'Admin Panel', icon: <AdminPanelSettingsIcon />, badge: 'ADMIN' }] }]
+      : []),
   ];
 
   const drawer = (
@@ -59,19 +73,30 @@ export default function Layout() {
       </Box>
       <Divider />
       <List sx={{ px: 1.5, py: 2, flex: 1 }}>
-        {items.map((item) => (
-          <ListItemButton
-            key={item.to}
-            component={RouterLink}
-            to={item.to}
-            selected={location.pathname === item.to || (item.to !== '/' && location.pathname.startsWith(item.to))}
-            onClick={() => setOpen(false)}
-            sx={{ borderRadius: 2, mb: 0.5 }}
-          >
-            <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
-            <ListItemText primary={item.label} primaryTypographyProps={{ fontWeight: 600 }} />
-            {item.to === '/admin' ? <Chip size="small" label="ADMIN" color="primary" sx={{ height: 18, fontSize: 10 }} /> : null}
-          </ListItemButton>
+        {groups.map((group) => (
+          <Box key={group.label} sx={{ mb: 1.5 }}>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ px: 1.5, textTransform: 'uppercase', letterSpacing: 1.2, fontSize: 10, fontWeight: 700 }}
+            >
+              {group.label}
+            </Typography>
+            {group.items.map((item) => (
+              <ListItemButton
+                key={item.to}
+                component={RouterLink}
+                to={item.to}
+                selected={location.pathname === item.to || (item.to !== '/' && location.pathname.startsWith(item.to))}
+                onClick={() => setOpen(false)}
+                sx={{ borderRadius: 2, mt: 0.5 }}
+              >
+                <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
+                <ListItemText primary={item.label} primaryTypographyProps={{ fontWeight: 600 }} />
+                {item.badge ? <Chip size="small" label={item.badge} color="primary" sx={{ height: 18, fontSize: 10 }} /> : null}
+              </ListItemButton>
+            ))}
+          </Box>
         ))}
       </List>
       <Divider />

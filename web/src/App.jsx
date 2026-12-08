@@ -9,6 +9,8 @@ import ProjectPage from './pages/ProjectPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
+import PreferencesPage from './pages/PreferencesPage.jsx';
+import PublishPage from './pages/PublishPage.jsx';
 
 function RequireAuth() {
   const { user, loading } = useAuth();
@@ -23,9 +25,9 @@ function RequireAuth() {
   return <Outlet />;
 }
 
-function RequireAdmin({ children }) {
+function RequireAdmin({ children, fallback = null }) {
   const { user } = useAuth();
-  if (user?.role !== 'admin') return <Navigate to="/" replace />;
+  if (user?.role !== 'admin') return fallback ?? <Navigate to="/" replace />;
   return children;
 }
 
@@ -38,11 +40,12 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<ProjectsPage />} />
           <Route path="projects/:id" element={<ProjectPage />} />
+          <Route path="publish" element={<PublishPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route
             path="settings"
             element={(
-              <RequireAdmin>
+              <RequireAdmin fallback={<PreferencesPage />}>
                 <SettingsPage />
               </RequireAdmin>
             )}

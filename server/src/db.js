@@ -156,6 +156,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_posts_created ON social_posts(created_at);
 `);
 
+const userColumns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
+if (!userColumns.includes('preferences')) {
+  db.exec("ALTER TABLE users ADD COLUMN preferences TEXT NOT NULL DEFAULT '{}'");
+}
+
 export const q = {
   all(sql, ...params) {
     return db.prepare(sql).all(...params);
