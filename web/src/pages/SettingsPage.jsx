@@ -61,6 +61,9 @@ const PROMPT_PRESETS = [
 
 const MODEL_OPTIONS = {
   anthropic: [
+    'claude-fable-5-2',
+    'claude-sonnet-5-5',
+    'claude-opus-5-5',
     'claude-opus-4-5',
     'claude-sonnet-4-5',
     'claude-haiku-4-5',
@@ -72,6 +75,18 @@ const MODEL_OPTIONS = {
   ],
   openai: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'o3', 'o4-mini'],
 };
+
+const MODEL_LABELS = {
+  'claude-fable-5-2': 'Claude Fable 5.2',
+  'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+  'claude-opus-5-5': 'Claude Opus 5.5',
+  'claude-opus-4-5': 'Claude Opus 4.5',
+  'claude-sonnet-4-5': 'Claude Sonnet 4.5',
+  'claude-haiku-4-5': 'Claude Haiku 4.5',
+  'claude-opus-4-1': 'Claude Opus 4.1',
+};
+
+const modelOptionLabel = (id) => (MODEL_LABELS[id] ? `${MODEL_LABELS[id]} — ${id}` : id);
 
 const emptyBrand = {
   name: '',
@@ -532,6 +547,7 @@ export default function SettingsPage() {
                       freeSolo
                       options={modelOptions}
                       value={ai.model ?? ''}
+                      getOptionLabel={modelOptionLabel}
                       onChange={(_, value) => setAi({ ...ai, model: value ?? '' })}
                       renderInput={(params) => (
                         <TextField
