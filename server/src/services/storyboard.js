@@ -1,3 +1,24 @@
+export const DURATION_MIN = 20;
+export const DURATION_MAX = 180;
+
+export const VIDEO_FILTERS = [
+  'none',
+  'cinematic',
+  'golden_hour',
+  'blue_hour',
+  'noir',
+  'vintage',
+  'pastel',
+  'neon',
+  'mono',
+  'desert_dusk',
+];
+
+export function normalizeFilter(value) {
+  const filter = String(value ?? '').trim();
+  return VIDEO_FILTERS.includes(filter) ? filter : 'none';
+}
+
 export const SKIES = ['night_stars', 'maghrib_to_night', 'red_dawn', 'desert_dusk', 'wood_room', 'palace_hall', 'dark_forest'];
 export const ENVIRONMENTS = ['bamboo_forest', 'desert_dunes', 'sea_walls_split', 'palace_silhouette', 'wood_window', 'mist_layer', 'god_rays'];
 export const ACTORS = ['silhouette_prophet_staff', 'caravan', 'pharaoh_army', 'horror_shadow_tall', 'protagonist_flashlight', 'child_sitting', 'mother_praying', 'hudhud_bird', 'throne'];
@@ -39,6 +60,102 @@ function hasWord(text, word) {
 
 function cleanText(value) {
   return String(value ?? '').replace(/\r\n/g, '\n').trim();
+}
+
+const NON_LATIN = /[\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0900-\u097f\u0e00-\u0e7f\u1100-\u11ff\u2e80-\u2fdf\u3000-\u303f\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/;
+const NON_LATIN_GLOBAL = new RegExp(NON_LATIN.source, 'g');
+
+const INDONESIAN_MARKERS = new Set([
+  'yang', 'dan', 'di', 'ke', 'dari', 'itu', 'ini', 'dengan', 'untuk', 'pada', 'dalam',
+  'tidak', 'sebuah', 'seorang', 'adalah', 'akan', 'juga', 'karena', 'sambil', 'lalu',
+  'namun', 'tetapi', 'tapi', 'sang', 'para', 'dia', 'ia', 'mereka', 'kami', 'kita',
+  'aku', 'saya', 'kamu', 'engkau', 'oleh', 'atas', 'bawah', 'setelah', 'sebelum',
+  'masih', 'sudah', 'telah', 'begitu', 'hanya', 'lebih', 'paling', 'saat', 'ketika',
+  'menuju', 'terus', 'pun', 'bagi', 'seperti', 'antara', 'tanpa', 'kepada', 'terhadap',
+]);
+
+const FOREIGN_MARKERS = new Set([
+  'the', 'and', 'was', 'were', 'with', 'from', 'his', 'her', 'they', 'them', 'this',
+  'that', 'into', 'onto', 'over', 'under', 'dormir', 'sleep', 'walked', 'walking',
+]);
+
+function tokenize(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9áéíóúàèìòùâêîôûãõçñü\s'-]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+const DANGLING_TOKENS = new Set(['me', 'mem', 'men', 'meng', 'di', 'ke', 'ber', 'ter', 'pe', 'pen', 'peng', 'per', 'se']);
+
+function isGarbageSentence(tokens) {
+  if (tokens.length === 0) return true;
+  if (tokens.some((token) => INDONESIAN_MARKERS.has(token))) return false;
+  const foreign = tokens.filter((token) => FOREIGN_MARKERS.has(token)).length;
+  if (foreign >= 2) return true;
+  if (foreign >= 1 && tokens.length < 4) return true;
+  return tokens.length <= 2;
+}
+
+function tidySentence(value) {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .replace(/\(\s*(?:fix|fixes|fixed|ok|okay|note|todo|revisi|edit)\s*\)/gi, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,;:])\1+/g, '$1')
+    .replace(/\.{3,}/g, '…')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s*…\s*/g, '…')
+    .replace(/^[\s,;:!?….\-–—]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function trimDanglingTail(sentence) {
+  if (/[.!?…]$/.test(sentence)) return sentence;
+  const tokens = sentence.split(/\s+/);
+  while (tokens.length > 1 && DANGLING_TOKENS.has(tokens[tokens.length - 1].toLowerCase())) tokens.pop();
+  return tokens.join(' ').replace(/[,;:]$/, '');
+}
+
+export function hasForeignScript(value) {
+  return NON_LATIN.test(String(value ?? ''));
+}
+
+export function stripForeignScript(value) {
+  return String(value ?? '').normalize('NFKC').replace(NON_LATIN_GLOBAL, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+const GLUED_SCRIPT = /[A-Za-z][\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]|[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef][A-Za-z]/;
+
+export function cleanNarrationText(value, { requireIndonesian = true } = {}) {
+  const source = String(value ?? '').normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '');
+  if (!source.trim()) return '';
+
+  const segmented = source
+    .replace(/[（(]\s*(?:fix|fixes|fixed|ok|okay|note|todo|revisi|edit)\s*[)）]/gi, '. ')
+    .replace(/[。！？；]/g, '. ')
+    .replace(/[、，]/g, ', ')
+    .replace(/\r\n|\r/g, '\n');
+  const sentences = segmented
+    .split(/(?<=[.!?…])\s+|\n+/)
+    .map(tidySentence)
+    .filter(Boolean);
+
+  const kept = [];
+  for (const sentence of sentences) {
+    if (GLUED_SCRIPT.test(sentence)) continue;
+    const stripped = hasForeignScript(sentence) ? tidySentence(stripForeignScript(sentence)) : sentence;
+    if (!stripped) continue;
+    if (requireIndonesian && isGarbageSentence(tokenize(stripped))) continue;
+    kept.push(trimDanglingTail(stripped));
+  }
+
+  const text = kept.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const punctuated = /[.!?…]$/.test(text) ? text : `${text}.`;
+  return punctuated.replace(/\.{2,}/g, '.').replace(/\s+([,.;:!?])/g, '$1');
 }
 
 export function splitScript(script, targetDuration = 60) {
@@ -120,8 +237,8 @@ export function normalizeStoryboard(input, { preset, targetDuration = 60, locked
 
   const scenes = rawScenes.map((raw, index) => {
     const narration = lockedNarrations
-      ? lockedNarrations[index]
-      : cleanText(raw.narration ?? raw.text ?? '');
+      ? cleanNarrationText(lockedNarrations[index], { requireIndonesian: false })
+      : cleanNarrationText(raw.narration ?? raw.text ?? '');
     if (!narration) throw new Error(`Scene ${index + 1} tidak memiliki narasi.`);
     const hint = `${narration} ${raw.mood ?? ''} ${raw.background ?? ''}`;
     const fallback = visualFor(hint, index, preset);
@@ -138,7 +255,7 @@ export function normalizeStoryboard(input, { preset, targetDuration = 60, locked
       camera: CAMERAS.includes(raw.camera) ? raw.camera : fallback.camera,
       palette: raw.palette ?? palette,
       highlightKeywords: Array.isArray(raw.highlightKeywords)
-        ? raw.highlightKeywords.map(String).slice(0, 8)
+        ? raw.highlightKeywords.map((word) => tidySentence(stripForeignScript(word))).filter(Boolean).slice(0, 8)
         : keywordHits(narration, preset),
       duration: Number.isFinite(Number(raw.duration)) && Number(raw.duration) > 0
         ? Number(raw.duration)
@@ -157,8 +274,8 @@ export function normalizeStoryboard(input, { preset, targetDuration = 60, locked
   }
 
   return {
-    title: cleanText(input?.title) || '',
-    summary: cleanText(input?.summary) || '',
+    title: tidySentence(stripForeignScript(cleanText(input?.title))),
+    summary: cleanNarrationText(cleanText(input?.summary)),
     scenes,
     generatedAt: new Date().toISOString(),
   };

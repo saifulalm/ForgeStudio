@@ -35,8 +35,10 @@ import { DynamicStoryVideo } from '@storyforge/remotion/DynamicStoryVideo';
 import { useNavigate, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { api, errorMessage, formatDate } from '../api.js';
-import { statusMeta } from '../constants.js';
+import { statusMeta, DURATION_MIN, DURATION_MAX, DURATION_PRESETS, filterLabel, clampDuration, formatSeconds } from '../constants.js';
 import SceneEditor from '../components/SceneEditor.jsx';
+import StoryboardGrid from '../components/StoryboardGrid.jsx';
+import FilterPicker from '../components/FilterPicker.jsx';
 import PublishDialog from '../components/PublishDialog.jsx';
 
 export default function ProjectPage() {
@@ -47,6 +49,7 @@ export default function ProjectPage() {
   const [storyboard, setStoryboard] = useState(null);
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(60);
+  const [filter, setFilter] = useState('none');
   const [brandPresetId, setBrandPresetId] = useState('');
   const [vttText, setVttText] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -57,6 +60,16 @@ export default function ProjectPage() {
   const [progress, setProgress] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [visualPreview, setVisualPreview] = useState(null);
+
+  const loadVisualPreview = useCallback(async () => {
+    try {
+      const { data: preview } = await api.get(`/projects/${id}/storyboard`);
+      setVisualPreview(preview);
+    } catch {
+      setVisualPreview(null);
+    }
+  }, [id]);
 
   const load = useCallback(async () => {
     try {
@@ -65,8 +78,10 @@ export default function ProjectPage() {
       setStoryboard(payload.project.storyboard);
       setTitle(payload.project.title);
       setDuration(payload.project.duration);
+      setFilter(payload.project.filter ?? 'none');
       setBrandPresetId(payload.project.brandPresetId ?? '');
       setVttText(payload.vttText ?? null);
+      loadVisualPreview();
       const lastJob = payload.jobs?.[0];
       if (lastJob && ['queued', 'running'].includes(lastJob.status)) {
         setProgress({ stage: lastJob.stage, percent: lastJob.progress, message: lastJob.message });
@@ -105,6 +120,8 @@ export default function ProjectPage() {
     () => (data?.presets ?? []).find((item) => item.id === brandPresetId) ?? data?.preset ?? null,
     [data, brandPresetId],
   );
+  const previewScene = visualPreview?.scenes?.[0] ?? scenes[0] ?? null;
+  const previewPreset = visualPreview?.preset ?? preset;
 
   const totalSeconds = useMemo(
     () => scenes.reduce((sum, scene) => sum + (Number(scene.duration) || 0), 0),
@@ -189,7 +206,8 @@ export default function ProjectPage() {
     try {
       const payload = {
         title,
-        duration,
+        duration: clampDuration(duration),
+        filter,
         brandPresetId,
         storyboard: storyboard ? { ...storyboard, scenes } : undefined,
       };
@@ -257,7 +275,7 @@ export default function ProjectPage() {
             {project.ownerEmail ? <Chip size="small" variant="outlined" label={project.ownerEmail} /> : null}
           </Stack>
         </Box>
-        <Stack direction="row" spacing={1}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ width: { xs: '100%', sm: 'auto' } }}>
           <Button variant="outlined" startIcon={<ShareIcon />} onClick={() => setPublishOpen(true)}>
             Publikasi
           </Button>
@@ -282,21 +300,74 @@ export default function ProjectPage() {
                   {(data?.presets ?? []).map((item) => (
                     <MenuItem key={item.id} value={item.id}>
                       {item.name}
+                      {item.isDefault ? ' · default' : ''}
                     </MenuItem>
                   ))}
                 </Select>
               </FormControl>
-              <FormControl size="small" fullWidth sx={{ maxWidth: { sm: 180 } }}>
-                <InputLabel>Durasi target</InputLabel>
-                <Select label="Durasi target" value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
-                  {[30, 45, 60, 75, 90, 120].map((value) => (
-                    <MenuItem key={value} value={value}>
-                      {value} detik
+              <TextField
+                size="small"
+                label="Durasi target (detik)"
+                type="number"
+                value={duration}
+                onChange={(event) => setDuration(event.target.value)}
+                onBlur={(event) => setDuration(clampDuration(event.target.value))}
+                inputProps={{ min: DURATION_MIN, max: DURATION_MAX, step: 1 }}
+                helperText={`${DURATION_MIN}–${DURATION_MAX} detik · ${formatSeconds(duration)}`}
+                sx={{ width: { xs: '100%', sm: 200 } }}
+              />
+              <FormControl size="small" fullWidth sx={{ maxWidth: { sm: 240 } }}>
+                <InputLabel>Brand preset</InputLabel>
+                <Select label="Brand preset" value={brandPresetId} onChange={(event) => setBrandPresetId(event.target.value)}>
+                  {(data?.presets ?? []).map((item) => (
+                    <MenuItem key={item.id} value={item.id}>
+                      {item.name}
+                      {item.isDefault ? ' · default' : ''}
                     </MenuItem>
                   ))}
                 </Select>
               </FormControl>
             </Stack>
+            <Box mt={2}>
+              <Typography variant="overline" color="text.secondary" display="block">
+                Filter visual
+              </Typography>
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                <FilterPicker
+                  value={filter}
+                  onChange={setFilter}
+                  scene={previewScene}
+                  brandPreset={previewPreset}
+                  hint="Arahkan kursor ke filter untuk melihat hasilnya pada scene asli proyek ini."
+                />
+              </Paper>
+            </Box>
+            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap mt={1.5}>
+              {DURATION_PRESETS.map((value) => (
+                <Chip
+                  key={value}
+                  size="small"
+                  label={`${value}s`}
+                  color={Number(duration) === value ? 'primary' : 'default'}
+                  variant={Number(duration) === value ? 'filled' : 'outlined'}
+                  onClick={() => setDuration(value)}
+                />
+              ))}
+            </Stack>
+            {previewPreset ? (
+              <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap mt={2}>
+                <Box sx={{ display: 'flex', gap: 0.5 }}>
+                  {[previewPreset.palette?.background, previewPreset.palette?.accent, previewPreset.palette?.secondary, previewPreset.palette?.text]
+                    .filter(Boolean)
+                    .map((color) => (
+                      <Box key={color} title={color} sx={{ width: 18, height: 18, borderRadius: '50%', bgcolor: color, border: '1px solid rgba(255,255,255,0.2)' }} />
+                    ))}
+                </Box>
+                <Typography variant="caption" color="text.secondary">
+                  {previewPreset.font} · {previewPreset.subtitleTemplate || '{brand} • {scene}'} · {previewPreset.highlights?.categories?.length ?? 0} kategori highlight
+                </Typography>
+              </Stack>
+            ) : null}
             <Divider sx={{ my: 2 }} />
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               <Button
@@ -349,6 +420,24 @@ export default function ProjectPage() {
               </Box>
             ) : null}
           </Paper>
+
+          {scenes.length > 0 ? (
+            <Box mb={4}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1} flexWrap="wrap" gap={1}>
+                <Box>
+                  <Typography variant="h6">Storyboard visual</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {visualPreview?.sceneCount ?? scenes.length} scene · {Math.round(visualPreview?.totalSeconds ?? totalSeconds)} detik — klik kartu untuk memperbesar.
+                  </Typography>
+                </Box>
+                <Chip size="small" variant="outlined" label={(visualPreview ? visualPreview.preset?.name : preset?.name) ?? 'Tanpa brand preset'} />
+              </Stack>
+              <StoryboardGrid scenes={visualPreview?.scenes ?? scenes} brandPreset={visualPreview ? visualPreview.preset : preset} filter={filter} />
+              <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+                Filter aktif: {filterLabel(filter)} · simpan proyek untuk menerapkan ke render
+              </Typography>
+            </Box>
+          ) : null}
 
           <Stack direction="row" alignItems="center" justifyContent="space-between" mb={2}>
             <Typography variant="h6">Scene &amp; shot</Typography>

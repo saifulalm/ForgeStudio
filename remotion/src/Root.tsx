@@ -5,7 +5,7 @@ import type { VideoProps } from './types';
 const defaultProps: VideoProps = {
   storyboard: {
     title: 'Contoh Storyboard',
-    summary: 'Pratinjau bawaan StoryForge Studio.',
+    summary: 'Pratinjau bawaan Saiful Studio.',
     scenes: [
       {
         id: 1,
@@ -21,7 +21,7 @@ const defaultProps: VideoProps = {
     ],
   },
   brandPreset: {
-    name: 'StoryForge Studio',
+    name: 'Saiful Studio',
     subtitleTemplate: 'STORYFORGE • {scene}',
     palette: { background: '#070b12', accent: '#e4572e', text: '#f5efe6', secondary: '#1a2433' },
     highlights: { categories: [] },

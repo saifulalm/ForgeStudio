@@ -9,7 +9,6 @@ import ProjectPage from './pages/ProjectPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
-import PreferencesPage from './pages/PreferencesPage.jsx';
 import PublishPage from './pages/PublishPage.jsx';
 
 function RequireAuth() {
@@ -42,14 +41,7 @@ export default function App() {
           <Route path="projects/:id" element={<ProjectPage />} />
           <Route path="publish" element={<PublishPage />} />
           <Route path="profile" element={<ProfilePage />} />
-          <Route
-            path="settings"
-            element={(
-              <RequireAdmin fallback={<PreferencesPage />}>
-                <SettingsPage />
-              </RequireAdmin>
-            )}
-          />
+          <Route path="settings" element={<SettingsPage />} />
           <Route
             path="admin"
             element={(

@@ -2,6 +2,8 @@ import { AbsoluteFill, Audio, Sequence, useVideoConfig } from 'remotion';
 import { useMemo } from 'react';
 import type { VideoProps } from './types';
 import { paletteOf, parseVtt, wordsFromScenes } from './lib/subtitles';
+import { filterCss } from './lib/filters';
+import { FilterLayer } from './layers/FilterLayer';
 import { Sky } from './layers/Sky';
 import { Environment } from './layers/Environment';
 import { Actors } from './layers/Actors';
@@ -37,15 +39,19 @@ export const DynamicStoryVideo = (props: VideoProps) => {
 
   return (
     <AbsoluteFill style={{ backgroundColor: palette.background }}>
-      {scenes.map((scene, index) => (
-        <Sequence key={`${scene.id}-${index}`} from={starts[index]} durationInFrames={lengths[index]}>
-          <CameraFrame preset={scene.camera} durationInFrames={lengths[index]}>
-            <Sky name={scene.background} palette={palette} />
-            <Environment name={scene.environment} palette={palette} />
-            <Actors actors={scene.actors} palette={palette} />
-          </CameraFrame>
-        </Sequence>
-      ))}
+      <AbsoluteFill style={{ filter: filterCss(props.filter) }}>
+        {scenes.map((scene, index) => (
+          <Sequence key={`${scene.id}-${index}`} from={starts[index]} durationInFrames={lengths[index]}>
+            <CameraFrame preset={scene.camera} durationInFrames={lengths[index]}>
+              <Sky name={scene.background} palette={palette} />
+              <Environment name={scene.environment} palette={palette} />
+              <Actors actors={scene.actors} palette={palette} />
+            </CameraFrame>
+          </Sequence>
+        ))}
+      </AbsoluteFill>
+
+      <FilterLayer filter={props.filter} />
 
       {props.audioUrl ? <Audio src={props.audioUrl} /> : null}
       {props.bgmUrl ? <Audio src={props.bgmUrl} loop volume={bgmVolume} /> : null}

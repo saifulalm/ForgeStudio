@@ -46,7 +46,7 @@ export default function LoginPage() {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <MovieFilterIcon color="primary" sx={{ fontSize: 34 }} />
             <Box>
-              <Typography variant="h5">StoryForge Studio</Typography>
+              <Typography variant="h5">Saiful Studio</Typography>
               <Typography variant="caption" color="text.secondary">
                 Masuk untuk mengelola proyek video vertikal.
               </Typography>

@@ -43,6 +43,7 @@ export interface VideoProps {
   bgmUrl?: string | null;
   bgmVolume?: number;
   fadeOut?: number;
+  filter?: string;
   width?: number;
   height?: number;
   fps?: number;

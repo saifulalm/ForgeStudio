@@ -1,15 +1,17 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const apiTarget = process.env.VITE_API_TARGET || 'http://localhost:3005';
+
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 3006,
+    port: Number(process.env.VITE_PORT || 3006),
     host: true,
     proxy: {
-      '/api': { target: 'http://localhost:3005', changeOrigin: false },
-      '/media': { target: 'http://localhost:3005', changeOrigin: false },
-      '/socket.io': { target: 'http://localhost:3005', ws: true, changeOrigin: false },
+      '/api': { target: apiTarget, changeOrigin: false },
+      '/media': { target: apiTarget, changeOrigin: false },
+      '/socket.io': { target: apiTarget, ws: true, changeOrigin: false },
     },
     fs: { allow: ['..'] },
   },

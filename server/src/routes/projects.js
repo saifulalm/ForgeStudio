@@ -5,7 +5,7 @@ import { PROJECTS_DIR, getBrandPreset, getBrandPresets, getSetting, mapProject, 
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { generateStoryboard } from '../services/ai.js';
-import { normalizeStoryboard } from '../services/storyboard.js';
+import { DURATION_MAX, DURATION_MIN, normalizeFilter, normalizeStoryboard } from '../services/storyboard.js';
 import { generateAudio } from '../services/tts.js';
 import { startRender, totalDuration } from '../services/render.js';
 
@@ -25,7 +25,14 @@ function projectForUser(req, id) {
 
 function resolvePreset(brandPresetId) {
   const presets = getBrandPresets();
-  return (brandPresetId && getBrandPreset(brandPresetId)) || presets[0] || null;
+  if (brandPresetId && getBrandPreset(brandPresetId)) return getBrandPreset(brandPresetId);
+  return presets.find((preset) => preset.isDefault) || presets[0] || null;
+}
+
+function clampDuration(value, fallback) {
+  const parsed = Math.round(Number(value));
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.min(DURATION_MAX, Math.max(DURATION_MIN, parsed));
 }
 
 router.get('/', (req, res) => {
@@ -46,7 +53,8 @@ router.post('/', (req, res) => {
   const title = String(req.body?.title ?? '').trim();
   const topic = String(req.body?.topic ?? '').trim();
   const script = String(req.body?.script ?? '').trim();
-  const duration = Math.min(180, Math.max(20, Number(req.body?.duration) || 60));
+  const duration = clampDuration(req.body?.duration, 60);
+  const filter = normalizeFilter(req.body?.filter);
   const preset = resolvePreset(req.body?.brandPresetId);
 
   if (mode === 'topic' && !topic) return res.status(400).json({ error: 'Topik wajib diisi untuk mode AI.' });
@@ -58,8 +66,8 @@ router.post('/', (req, res) => {
   const bgm = getSetting('tts').bgmFile;
   const bgmUrl = bgm ? `/media/bgm/${encodeURIComponent(bgm)}` : null;
   q.run(
-    `INSERT INTO projects (id, user_id, title, mode, topic, source_script, duration, brand_preset_id, status, bgm_url, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+    `INSERT INTO projects (id, user_id, title, mode, topic, source_script, duration, filter, brand_preset_id, status, bgm_url, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
     id,
     req.user.id,
     (title || topic || 'Proyek tanpa judul').slice(0, 120),
@@ -67,6 +75,7 @@ router.post('/', (req, res) => {
     topic || null,
     script || null,
     duration,
+    filter,
     preset.id,
     bgmUrl,
     timestamp,
@@ -80,6 +89,40 @@ router.post('/', (req, res) => {
     id,
   );
   res.status(201).json({ project: mapProject(row, { includeOwner: true }) });
+});
+
+router.get('/:id/storyboard', (req, res) => {
+  const row = projectForUser(req, req.params.id);
+  if (!row) return res.status(404).json({ error: 'Proyek tidak ditemukan.' });
+  const storyboard = parseJson(row.storyboard, { scenes: [] });
+  const preset = getBrandPreset(row.brand_preset_id);
+  const scenes = (storyboard.scenes ?? []).map((scene, index) => ({
+    index: index + 1,
+    id: scene.id ?? index + 1,
+    narration: scene.narration ?? '',
+    caption: scene.caption ?? '',
+    duration: Number(scene.duration) || 0,
+    frames: Math.round((Number(scene.duration) || 0) * (getSetting('render').fps || 30)),
+    camera: scene.camera ?? '',
+    mood: scene.mood ?? '',
+    background: scene.background ?? '',
+    environment: scene.environment ?? '',
+    actors: scene.actors ?? [],
+    highlightKeywords: scene.highlightKeywords ?? [],
+  }));
+  const totalSeconds = scenes.reduce((sum, scene) => sum + scene.duration, 0);
+  res.json({
+    projectId: row.id,
+    title: storyboard.title ?? row.title,
+    summary: storyboard.summary ?? '',
+    sceneCount: scenes.length,
+    totalSeconds: Number(totalSeconds.toFixed(2)),
+    scenes,
+    filter: normalizeFilter(row.filter),
+    preset: preset
+      ? { id: preset.id, name: preset.name, palette: preset.palette, font: preset.font }
+      : null,
+  });
 });
 
 router.get('/:id', (req, res) => {
@@ -115,7 +158,8 @@ router.put('/:id', (req, res) => {
   if (!row) return res.status(404).json({ error: 'Proyek tidak ditemukan.' });
 
   const title = String(req.body?.title ?? row.title).trim().slice(0, 120) || row.title;
-  const duration = Math.min(180, Math.max(20, Number(req.body?.duration) || row.duration));
+  const duration = clampDuration(req.body?.duration, row.duration);
+  const filter = normalizeFilter(req.body?.filter ?? row.filter);
   const presetId = req.body?.brandPresetId ?? row.brand_preset_id;
   const preset = resolvePreset(presetId);
   if (!preset) return res.status(400).json({ error: 'Brand preset tidak ditemukan.' });
@@ -130,10 +174,11 @@ router.put('/:id', (req, res) => {
   }
 
   q.run(
-    `UPDATE projects SET title = ?, duration = ?, brand_preset_id = ?, storyboard = ?, updated_at = ?
+    `UPDATE projects SET title = ?, duration = ?, filter = ?, brand_preset_id = ?, storyboard = ?, updated_at = ?
      WHERE id = ?`,
     title,
     duration,
+    filter,
     preset.id,
     storyboard ? JSON.stringify(storyboard) : null,
     nowIso(),
@@ -167,6 +212,7 @@ router.post('/:id/generate', async (req, res) => {
       script: row.source_script,
       duration: row.duration,
       preset,
+      userId: req.user.id,
     });
     storyboard.title = storyboard.title || row.title;
     const scenesJson = JSON.stringify(storyboard.scenes);

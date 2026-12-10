@@ -43,7 +43,7 @@ export default function RegisterPage() {
             <Box>
               <Typography variant="h5">Buat akun</Typography>
               <Typography variant="caption" color="text.secondary">
-                {general.appName ?? 'StoryForge Studio'}
+                {general.appName ?? 'Saiful Studio'}
               </Typography>
             </Box>
           </Box>

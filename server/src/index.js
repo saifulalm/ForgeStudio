@@ -107,7 +107,7 @@ purgeExpiredSessions();
 setInterval(purgeExpiredSessions, 60 * 60 * 1000).unref();
 
 server.listen(PORT, () => {
-  console.log(`StoryForge API berjalan di http://localhost:${PORT}`);
+  console.log(`Saiful Studio API berjalan di http://localhost:${PORT}`);
   console.log(`Media: http://localhost:${PORT}/media`);
 });
 

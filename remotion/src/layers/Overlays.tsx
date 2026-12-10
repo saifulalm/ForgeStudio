@@ -33,14 +33,14 @@ export function Overlays({ scenes, words, preset, title }: OverlayProps) {
   const nextLine = lines[(activeIndex >= 0 ? activeIndex : lastStarted) + 1];
   const subtitleTemplate = (preset?.subtitleTemplate ?? '{brand} • {scene}')
     .replace('{scene}', String(sceneIndex + 1).padStart(2, '0'))
-    .replace('{brand}', preset?.name ?? 'STORYFORGE');
+    .replace('{brand}', preset?.name ?? 'SAIFUL STUDIO');
   const introOpacity = interpolate(frame, [0, 12, 40, 55], [0, 1, 1, 0], {
     extrapolateRight: 'clamp',
   });
   const progress = durationInFrames > 1 ? frame / (durationInFrames - 1) : 0;
 
   return (
-    <AbsoluteFill style={{ fontFamily: 'Montserrat, sans-serif' }}>
+    <AbsoluteFill style={{ fontFamily: `"${preset?.font ?? 'Montserrat'}", sans-serif` }}>
       <AbsoluteFill
         style={{
           background: 'radial-gradient(ellipse at center, rgba(0,0,0,0) 42%, rgba(0,0,0,0.55) 78%, rgba(0,0,0,0.82) 100%)',
@@ -71,7 +71,7 @@ export function Overlays({ scenes, words, preset, title }: OverlayProps) {
           />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: 4, textTransform: 'uppercase' }}>
-              {preset?.name ?? 'STORYFORGE STUDIO'}
+              {preset?.name ?? 'SAIFUL STUDIO'}
             </div>
             <div style={{ fontSize: 18, fontWeight: 600, letterSpacing: 2, opacity: 0.65, textTransform: 'uppercase' }}>
               {subtitleTemplate}
@@ -107,7 +107,7 @@ export function Overlays({ scenes, words, preset, title }: OverlayProps) {
               marginBottom: 28,
             }}
           >
-            STORYFORGE
+            {(preset?.name ?? 'SAIFUL STUDIO').toUpperCase()}
           </div>
           <div
             style={{

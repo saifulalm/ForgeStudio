@@ -36,6 +36,7 @@ export function buildRenderProps(project, preset, settings) {
   const vttText = project.vttUrl && fs.existsSync(vttPath) ? fs.readFileSync(vttPath, 'utf8') : null;
   return {
     storyboard: { ...storyboard, scenes },
+    filter: project.filter ?? 'none',
     vttText,
     brandPreset: preset
       ? {

@@ -61,7 +61,7 @@ function ensureAdmin() {
     }
     return existing;
   }
-  const admin = createUser({ email: ADMIN_EMAIL, name: 'Admin StoryForge', password: ADMIN_PASSWORD, role: 'admin' });
+  const admin = createUser({ email: ADMIN_EMAIL, name: 'Admin Saiful Studio', password: ADMIN_PASSWORD, role: 'admin' });
   console.log(`Seed: admin dibuat (${ADMIN_EMAIL}).`);
   return admin;
 }

@@ -64,7 +64,7 @@ export default function Layout() {
         <Box sx={{ width: 14, height: 14, bgcolor: 'primary.main', transform: 'rotate(45deg)', borderRadius: 0.5 }} />
         <Box>
           <Typography variant="subtitle1" fontWeight={900} letterSpacing={1}>
-            {general.appName ?? 'StoryForge'}
+            {general.appName ?? 'Saiful Studio'}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             studio video vertikal
@@ -148,8 +148,8 @@ export default function Layout() {
             </IconButton>
           ) : null}
           <MovieFilterIcon color="primary" />
-          <Typography variant="h6" sx={{ flex: 1, fontSize: 18 }}>
-            {general.appName ?? 'StoryForge Studio'}
+          <Typography variant="h6" sx={{ flex: 1, minWidth: 0, fontSize: { xs: 16, sm: 18 } }} noWrap>
+            {general.appName ?? 'Saiful Studio'}
           </Typography>
           <Chip
             size="small"

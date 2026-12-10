@@ -113,8 +113,8 @@ export async function probeVoice() {
   fs.mkdirSync(dir, { recursive: true });
   const textPath = path.join(dir, 'test.txt');
   const scenesPath = path.join(dir, 'test-scenes.json');
-  fs.writeFileSync(textPath, 'Halo, ini tes suara StoryForge Studio.', 'utf8');
-  fs.writeFileSync(scenesPath, JSON.stringify([{ narration: 'Halo, ini tes suara StoryForge Studio.' }]), 'utf8');
+  fs.writeFileSync(textPath, 'Halo, ini tes suara Saiful Studio.', 'utf8');
+  fs.writeFileSync(scenesPath, JSON.stringify([{ narration: 'Halo, ini tes suara Saiful Studio.' }]), 'utf8');
   const result = await runProcess(settings.pythonPath || 'python', [
     path.join(SCRIPTS_DIR, 'generate_tts.py'),
     '--text-file', textPath,

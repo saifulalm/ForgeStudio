@@ -24,25 +24,38 @@ import {
   Switch,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { useNavigate } from 'react-router-dom';
 import { api, errorMessage, formatDate } from '../api.js';
-import { statusMeta } from '../constants.js';
+import { statusMeta, DURATION_MIN, DURATION_MAX, DURATION_PRESETS, filterLabel, clampDuration, formatSeconds } from '../constants.js';
+import FilterPicker from '../components/FilterPicker.jsx';
 import { useAuth } from '../AuthContext.jsx';
 
-const emptyForm = { mode: 'topic', title: '', topic: '', script: '', duration: 60, brandPresetId: '' };
+const emptyForm = { mode: 'topic', title: '', topic: '', script: '', duration: 60, filter: 'cinematic', brandPresetId: '' };
+
+function defaultPresetId(list) {
+  return (list.find((brand) => brand.isDefault) ?? list[0])?.id ?? '';
+}
 
 export default function ProjectsPage() {
   const { user, brands } = useAuth();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ ...emptyForm, brandPresetId: brands[0]?.id ?? '' });
+  const [form, setForm] = useState({ ...emptyForm, brandPresetId: defaultPresetId(brands) });
+  const openCreate = () => {
+    setForm({ ...emptyForm, brandPresetId: defaultPresetId(brands) });
+    setOpen(true);
+  };
   const [creating, setCreating] = useState(false);
   const [allUsers, setAllUsers] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -77,9 +90,9 @@ export default function ProjectsPage() {
   const create = async () => {
     setCreating(true);
     try {
-      const { data } = await api.post('/projects', form);
+      const { data } = await api.post('/projects', { ...form, duration: clampDuration(form.duration) });
       setOpen(false);
-      setForm({ ...emptyForm, brandPresetId: brands[0]?.id ?? '' });
+      setForm({ ...emptyForm, brandPresetId: defaultPresetId(brands) });
       navigate(`/projects/${data.project.id}`);
     } catch (err) {
       setError(errorMessage(err));
@@ -117,7 +130,7 @@ export default function ProjectsPage() {
               label={<Typography variant="body2">Semua pengguna</Typography>}
             />
           ) : null}
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
             Proyek baru
           </Button>
         </Stack>
@@ -137,7 +150,7 @@ export default function ProjectsPage() {
           <Typography variant="body2" color="text.secondary" mb={3}>
             Mulai dari topik dengan AI atau tempel naskah yang sudah kamu tulis.
           </Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
             Buat proyek pertama
           </Button>
         </Card>
@@ -159,8 +172,9 @@ export default function ProjectsPage() {
                       {project.storyboard?.summary || (project.mode === 'script' ? 'Dari naskah sendiri' : project.topic)}
                     </Typography>
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      <Chip size="small" variant="outlined" label={`${project.storyboard?.scenes?.length ?? 0} scene`} />
-                      <Chip size="small" variant="outlined" label={`${Math.round(project.duration)} detik`} />
+                      <Chip size="small" variant="outlined" label={`${project.sceneCount ?? project.storyboard?.scenes?.length ?? 0} scene`} />
+                      <Chip size="small" variant="outlined" label={`${project.storyboardSeconds || Math.round(project.duration)} detik`} />
+                      <Chip size="small" variant="outlined" label={filterLabel(project.filter)} />
                       <Chip size="small" variant="outlined" label={project.mode === 'script' ? 'Naskah' : 'AI'} />
                     </Stack>
                     <Typography variant="caption" color="text.secondary" display="block" mt={2}>
@@ -188,7 +202,7 @@ export default function ProjectsPage() {
         </Box>
       )}
 
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth fullScreen={isMobile}>
         <DialogTitle>Proyek baru</DialogTitle>
         <DialogContent>
           <Stack spacing={2.5} mt={1}>
@@ -226,27 +240,48 @@ export default function ProjectsPage() {
               />
             )}
 
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <FormControl fullWidth>
-                <InputLabel>Durasi</InputLabel>
-                <Select label="Durasi" value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })}>
-                  {[30, 45, 60, 75, 90, 120].map((value) => (
-                    <MenuItem key={value} value={value}>
-                      {value} detik
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <FormControl fullWidth>
-                <InputLabel>Brand preset</InputLabel>
-                <Select label="Brand preset" value={form.brandPresetId} onChange={(e) => setForm({ ...form, brandPresetId: e.target.value })}>
-                  {brands.map((brand) => (
-                    <MenuItem key={brand.id} value={brand.id}>
-                      {brand.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+            <Stack spacing={1}>
+              <Stack direction="row" spacing={2}>
+                <TextField
+                  label="Durasi (detik)"
+                  type="number"
+                  value={form.duration}
+                  onChange={(e) => setForm({ ...form, duration: e.target.value })}
+                  onBlur={(e) => setForm({ ...form, duration: clampDuration(e.target.value) })}
+                  inputProps={{ min: DURATION_MIN, max: DURATION_MAX, step: 1 }}
+                  helperText={`Bebas ${DURATION_MIN}–${DURATION_MAX} detik. Sekitar ${formatSeconds(Number(form.duration) || 0)}.`}
+                  fullWidth
+                />
+                <FormControl fullWidth>
+                  <InputLabel>Brand preset</InputLabel>
+                  <Select label="Brand preset" value={form.brandPresetId} onChange={(e) => setForm({ ...form, brandPresetId: e.target.value })}>
+                    {brands.map((brand) => (
+                      <MenuItem key={brand.id} value={brand.id}>
+                        {brand.name} · {brand.font}
+                        {brand.isDefault ? ' · default' : ''}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Stack>
+              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                {DURATION_PRESETS.map((value) => (
+                  <Chip
+                    key={value}
+                    size="small"
+                    label={`${value}s`}
+                    color={Number(form.duration) === value ? 'primary' : 'default'}
+                    variant={Number(form.duration) === value ? 'filled' : 'outlined'}
+                    onClick={() => setForm({ ...form, duration: value })}
+                  />
+                ))}
+              </Stack>
+              <Box>
+                <Typography variant="overline" color="text.secondary" display="block">
+                  Filter visual
+                </Typography>
+                <FilterPicker value={form.filter} onChange={(next) => setForm({ ...form, filter: next })} />
+              </Box>
             </Stack>
           </Stack>
         </DialogContent>

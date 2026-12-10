@@ -1,17 +1,81 @@
 import OpenAI from 'openai';
-import { getSetting } from '../db.js';
-import { normalizeStoryboard, splitScript, heuristicStoryboard, SKIES, ENVIRONMENTS, ACTORS, CAMERAS, MOODS } from './storyboard.js';
+import { getSetting, getUserAiSettings } from '../db.js';
+import { normalizeStoryboard, splitScript, heuristicStoryboard, cleanNarrationText, SKIES, ENVIRONMENTS, ACTORS, CAMERAS, MOODS } from './storyboard.js';
 
-export function aiConfig() {
+export const AI_PROVIDERS = ['openai', 'anthropic'];
+
+const ANTHROPIC_DEFAULTS = {
+  baseUrl: 'https://ai.bluepack.my.id/anthropic',
+  model: 'claude-sonnet-4-5',
+};
+
+export const MODEL_CATALOG = {
+  anthropic: [
+    'claude-opus-4-5',
+    'claude-sonnet-4-5',
+    'claude-haiku-4-5',
+    'claude-opus-4-1',
+    'claude-sonnet-4-20250514',
+    'claude-3-7-sonnet-latest',
+    'claude-3-5-sonnet-latest',
+    'claude-3-5-haiku-latest',
+  ],
+  openai: [
+    'gpt-5',
+    'gpt-5-mini',
+    'gpt-4.1',
+    'gpt-4.1-mini',
+    'gpt-4o',
+    'gpt-4o-mini',
+    'o3',
+    'o4-mini',
+  ],
+};
+
+export const REASONING_EFFORTS = ['low', 'medium', 'high'];
+
+export function clampThinkingBudget(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 4000;
+  return Math.min(16000, Math.max(1024, Math.round(number)));
+}
+
+export function aiConfig(userId) {
   const stored = getSetting('ai');
+  const personal = userId ? getUserAiSettings(userId) : null;
+  const anthropicGlobal = stored.anthropic ?? {};
+  const provider = AI_PROVIDERS.includes(personal?.provider) ? personal.provider
+    : AI_PROVIDERS.includes(stored.provider) ? stored.provider : 'openai';
+  const isAnthropic = provider === 'anthropic';
+  const baseUrl = isAnthropic
+    ? (personal?.baseUrl || process.env.ANTHROPIC_BASE_URL || anthropicGlobal.baseUrl || ANTHROPIC_DEFAULTS.baseUrl)
+    : (personal?.baseUrl || process.env.OPENAI_BASE_URL || stored.baseUrl || 'https://api.openai.com/v1');
+  const apiKey = isAnthropic
+    ? (personal?.apiKey || process.env.ANTHROPIC_AUTH_TOKEN || anthropicGlobal.apiKey || '')
+    : (personal?.apiKey || process.env.OPENAI_API_KEY || stored.apiKey || '');
+  const model = isAnthropic
+    ? (personal?.model || anthropicGlobal.model || ANTHROPIC_DEFAULTS.model)
+    : (process.env.OPENAI_MODEL || personal?.model || stored.model || 'gpt-4o-mini');
+  const globalThinking = stored.thinking ?? {};
+  const thinkingEnabled = personal?.thinkingEnabled ?? Boolean(globalThinking.enabled);
+  const thinkingBudget = clampThinkingBudget(
+    personal?.thinkingBudget ?? globalThinking.budgetTokens ?? 4000,
+  );
+  const reasoningEffort = String(
+    personal?.reasoningEffort ?? stored.reasoningEffort ?? '',
+  ).toLowerCase();
   return {
-    baseUrl: process.env.OPENAI_BASE_URL || stored.baseUrl || 'https://api.openai.com/v1',
-    apiKey: process.env.OPENAI_API_KEY || stored.apiKey || '',
-    model: process.env.OPENAI_MODEL || stored.model || 'gpt-4o-mini',
-    temperature: Number(stored.temperature ?? 0.8),
-    maxTokens: Number(stored.maxTokens ?? 1600),
+    provider,
+    baseUrl,
+    apiKey,
+    model,
+    temperature: Number(personal?.temperature ?? stored.temperature ?? 0.8),
+    maxTokens: Number(personal?.maxTokens ?? stored.maxTokens ?? 1600),
+    thinking: { enabled: thinkingEnabled, budgetTokens: thinkingBudget },
+    reasoningEffort: REASONING_EFFORTS.includes(reasoningEffort) ? reasoningEffort : '',
     systemPrompt: stored.systemPrompt,
-    configured: Boolean(process.env.OPENAI_API_KEY || stored.apiKey),
+    configured: Boolean(apiKey),
+    scope: personal?.apiKey ? 'personal' : 'global',
   };
 }
 
@@ -24,7 +88,227 @@ function clientFor(config) {
   });
 }
 
+function anthropicEndpoint(baseUrl, suffix) {
+  const base = String(baseUrl || '').replace(/\/+$/, '');
+  return /\/v1$/.test(base) ? `${base}${suffix}` : `${base}/v1${suffix}`;
+}
+
+function anthropicHeaders(apiKey) {
+  return {
+    'content-type': 'application/json',
+    'x-api-key': apiKey,
+    authorization: `Bearer ${apiKey}`,
+    'anthropic-version': '2023-06-01',
+  };
+}
+
+async function anthropicRequest(config, { system, messages, maxTokens, temperature, tools, toolChoice }) {
+  const tokenLimit = Math.min(16000, Math.max(64, Number(maxTokens) || 1024));
+  const budget = clampThinkingBudget(config.thinking?.budgetTokens);
+  const useThinking = Boolean(config.thinking?.enabled) && tokenLimit > budget;
+  const body = {
+    model: config.model,
+    max_tokens: tokenLimit,
+    ...(system ? { system } : {}),
+    ...(tools ? { tools } : {}),
+    ...(toolChoice ? { tool_choice: toolChoice } : {}),
+    messages,
+  };
+  if (useThinking) {
+    body.thinking = { type: 'enabled', budget_tokens: Math.min(budget, tokenLimit - 1) };
+  } else {
+    body.temperature = Math.min(1, Math.max(0, Number(temperature ?? 0.7)));
+  }
+  const response = await fetch(anthropicEndpoint(config.baseUrl, '/messages'), {
+    method: 'POST',
+    headers: anthropicHeaders(config.apiKey),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000),
+  });
+  const text = await response.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { raw: text };
+  }
+  if (!response.ok) {
+    const detail = typeof data?.error === 'string' ? data.error
+      : data?.error?.message || data?.message || String(text).slice(0, 180) || `HTTP ${response.status}`;
+    throw new Error(`Anthropic ${response.status}: ${detail}`);
+  }
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  const reply = blocks.filter((block) => block?.type === 'text').map((block) => block.text).join('');
+  const toolBlock = blocks.find((block) => block?.type === 'tool_use' && block?.input);
+  return {
+    reply,
+    toolInput: toolBlock?.input ?? null,
+    stopReason: data.stop_reason ?? null,
+    model: data.model ?? config.model,
+    usage: data.usage ?? null,
+  };
+}
+
+export function escapeControlChars(json) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (const ch of json) {
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        out += ch;
+        continue;
+      }
+      const code = ch.charCodeAt(0);
+      if (code < 0x20) {
+        out += code === 10 ? '\\n' : code === 13 ? '\\r' : code === 9 ? '\\t' : `\\u${code.toString(16).padStart(4, '0')}`;
+        continue;
+      }
+      out += ch;
+    } else if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function extractBalancedObjects(text) {
+  const objects = [];
+  let depth = 0;
+  let startIndex = -1;
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) startIndex = index;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && startIndex >= 0) {
+        objects.push(text.slice(startIndex, index + 1));
+        startIndex = -1;
+      }
+    }
+  }
+  return objects.sort((a, b) => b.length - a.length);
+}
+
+function balanceJson(text) {
+  let inString = false;
+  let escaped = false;
+  const stack = [];
+  for (const ch of text) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') stack.pop();
+  }
+  let out = text.replace(/,\s*$/, '');
+  if (inString) out += '"';
+  for (let index = stack.length - 1; index >= 0; index -= 1) {
+    out += stack[index] === '{' ? '}' : ']';
+  }
+  return out;
+}
+
+function normalizeQuotes(text) {
+  return text
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/,\s*([}\]])/g, '$1');
+}
+
+export function parseJsonLoose(text) {
+  const cleaned = String(text ?? '').replace(/```(?:json)?/gi, '').trim();
+  if (!cleaned) {
+    throw new Error('Respons model kosong. Coba kirim ulang atau naikkan Max tokens di Settings › AI.');
+  }
+  const candidates = [cleaned, ...extractBalancedObjects(cleaned)];
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start >= 0 && end > start) candidates.push(cleaned.slice(start, end + 1));
+
+  let lastError = null;
+  for (const candidate of candidates) {
+    const base = escapeControlChars(candidate);
+    const variants = [candidate, base, normalizeQuotes(base), balanceJson(normalizeQuotes(base))];
+    for (const variant of variants) {
+      try {
+        return JSON.parse(variant);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+  }
+  const snippet = cleaned.replace(/\s+/g, ' ').slice(0, 240);
+  throw new Error(`Respons model bukan JSON valid (${lastError?.message ?? 'parse error'})${snippet ? `. Cuplikan: ${snippet}` : ''}`, {
+    cause: lastError,
+  });
+}
+
+const HAN_PATTERN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/;
+const HAN_GLOBAL = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+/g;
+
+export function hasNonLatinScript(value) {
+  return HAN_PATTERN.test(String(value ?? ''));
+}
+
+export function stripNonLatinScript(value) {
+  return String(value ?? '')
+    .replace(HAN_GLOBAL, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function sanitizeStoryboardLanguage(storyboard) {
+  if (!storyboard || typeof storyboard !== 'object') return storyboard;
+  storyboard.title = stripNonLatinScript(storyboard.title);
+  if (storyboard.summary) storyboard.summary = stripNonLatinScript(storyboard.summary);
+  for (const scene of storyboard.scenes ?? []) {
+    const narration = cleanNarrationText(scene.narration);
+    const fallbackNarration = stripNonLatinScript(scene.narration);
+    if (narration) scene.narration = narration;
+    else if (fallbackNarration) scene.narration = fallbackNarration;
+    if (scene.caption) scene.caption = stripNonLatinScript(scene.caption);
+    if (Array.isArray(scene.highlightKeywords)) {
+      scene.highlightKeywords = scene.highlightKeywords
+        .map((keyword) => stripNonLatinScript(keyword))
+        .filter(Boolean);
+    }
+  }
+  return storyboard;
+}
+
 function buildPrompt({ mode, topic, script, duration, preset, narrations }) {
+  const perScene = Math.max(3, Math.round(duration / 7));
   const visualRules = [
     `background: salah satu dari ${SKIES.join(', ')}`,
     `environment: salah satu dari ${ENVIRONMENTS.join(', ')}`,
@@ -32,7 +316,9 @@ function buildPrompt({ mode, topic, script, duration, preset, narrations }) {
     `camera: salah satu dari ${CAMERAS.join(', ')}`,
     `mood: salah satu dari ${MOODS.join(', ')}`,
     'duration: angka detik (total semua scene harus ' + duration + ')',
-    'highlightKeywords: maksimal 4 frasa penting',
+    `durasi tiap scene sekitar ${perScene} detik`,
+    'highlightKeywords: maksimal 4 frasa penting yang benar-benar muncul di narration',
+    'Environment dan aktor harus berlanjut antar scene supaya cerita terasa satu kesatuan.',
   ];
   const brand = preset
     ? `Brand: ${preset.name}. Subjudul: ${preset.subtitleTemplate}. ${
@@ -42,12 +328,26 @@ function buildPrompt({ mode, topic, script, duration, preset, narrations }) {
     }`
     : 'Gaya sinematik gelap.';
 
+  const languageRule = 'SEMUA teks (title, summary, narration, caption, highlightKeywords) WAJIB Bahasa Indonesia baku. DILARANG memakai aksara Mandarin/Han, Jepang, atau Korea, dan dilarang menyisipkan kata asing yang tidak perlu.';
+  const storyRules = [
+    'STRUKTUR 7 SCENE (alur maju, sebab-akibat, tanpa lompat waktu):',
+    'SCENE 1: pembuka yang mengunci perhatian, munculkan pertanyaan atau adegan misterius.',
+    'SCENE 2-3: kenalkan tokoh, tempat, dan konflik yang mulai terasa.',
+    'SCENE 4-5: puncak ketegangan, keputusan penting, atau kejadian yang mengubah arah cerita.',
+    'SCENE 6: akibat dari puncak, suasana berubah menuju penyelesaian.',
+    'SCENE 7: penutup yang menenangkan dan menyampaikan pesan cerita.',
+    'Narasi tiap scene 2-3 kalimat pendek (sekitar 25-45 kata), kalimat aktif, enak dibacakan dengan suara tenang.',
+    'Jangan mengulang kalimat atau adegan; setiap scene wajib memajukan cerita.',
+    'Judul 3-8 kata yang menggambarkan inti cerita; summary 1-2 kalimat tanpa spoiler berlebihan.',
+  ];
   if (mode === 'script' && narrations) {
     return [
       brand,
-      'Petakan naskah berikut menjadi storyboard video vertikal. JANGAN mengubah narasi.',
+      languageRule,
+      'Petakan naskah berikut menjadi storyboard video vertikal. JANGAN mengubah, memotong, atau menambah narasi.',
       `Kembalikan tepat ${narrations.length} scene, urutannya sama dengan narasi di bawah.`,
       'Setiap scene WAJIB memakai "narration" persis seperti teks yang diberikan.',
+      'Pilih visual (background, environment, actors, camera, mood) yang melanjutkan suasana antar scene.',
       'Balas JSON: {"title": string, "summary": string, "scenes": [{"narration": string, "mood": string, "background": string, "environment": string, "actors": string[], "camera": string, "highlightKeywords": string[], "duration": number}]}',
       ...visualRules,
       'NARASI:',
@@ -57,31 +357,103 @@ function buildPrompt({ mode, topic, script, duration, preset, narrations }) {
 
   return [
     brand,
+    languageRule,
     `Tulis naskah video storytelling vertikal tentang: ${topic}.`,
-    `Target durasi ${duration} detik. Buat tepat 7 scene, tiap scene 2-4 kalimat narasi bahasa Indonesia yang enak dibacakan.`,
+    `Target durasi ${duration} detik, tepat 7 scene.`,
+    ...storyRules,
     'Balas JSON: {"title": string, "summary": string, "scenes": [{"narration": string, "mood": string, "background": string, "environment": string, "actors": string[], "camera": string, "highlightKeywords": string[], "duration": number}]}',
     ...visualRules,
   ].join('\n');
 }
 
+const STORYBOARD_TOOL = {
+  name: 'emit_storyboard',
+  description: 'Kirim storyboard final sebagai argumen terstruktur. Jangan menulis teks lain.',
+  input_schema: {
+    type: 'object',
+    additionalProperties: true,
+    properties: {
+      title: { type: 'string' },
+      scenes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: true,
+          properties: {
+            narration: { type: 'string' },
+            caption: { type: 'string' },
+            background: { type: 'string' },
+            environment: { type: 'string' },
+            actors: { type: 'array', items: { type: 'string' } },
+            camera: { type: 'string' },
+            mood: { type: 'string' },
+            duration: { type: 'number' },
+            highlightKeywords: { type: 'array', items: { type: 'string' } },
+            customSvgPaths: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          },
+          required: ['narration'],
+        },
+      },
+    },
+    required: ['scenes'],
+  },
+};
+
 async function requestStoryboard(config, prompt) {
+  if (config.provider === 'anthropic') {
+    const baseTokens = Math.max(4096, Number(config.maxTokens) || 0);
+    const tokenLimit = config.thinking?.enabled
+      ? Math.min(16000, Math.max(baseTokens, clampThinkingBudget(config.thinking.budgetTokens) + 2048))
+      : baseTokens;
+    const result = await anthropicRequest(config, {
+      system: config.systemPrompt || 'Balas hanya dengan JSON valid tanpa penjelasan.',
+      messages: [{ role: 'user', content: prompt }],
+      maxTokens: tokenLimit,
+      temperature: Math.min(1, Math.max(0, config.temperature)),
+      tools: [STORYBOARD_TOOL],
+      toolChoice: { type: 'tool', name: 'emit_storyboard' },
+    });
+    if (result.toolInput && typeof result.toolInput === 'object') {
+      if (result.toolInput.scenes || result.toolInput.storyboard) return result.toolInput;
+    }
+    if (result.stopReason === 'max_tokens') {
+      throw new Error('Respons terpotong karena kehabisan token (stop_reason=max_tokens). Naikkan Max tokens di Settings › AI.');
+    }
+    return parseJsonLoose(result.reply);
+  }
   const client = clientFor(config);
+  const effort = config.reasoningEffort;
+  const reasoning = effort && /^(o\d|gpt-5)/i.test(config.model)
+    ? { reasoning_effort: effort }
+    : {};
   const completion = await client.chat.completions.create({
     model: config.model,
-    temperature: Math.min(1.2, Math.max(0, config.temperature)),
-    max_tokens: Math.min(8000, Math.max(256, config.maxTokens || 1600)),
+    ...(reasoning.reasoning_effort ? {} : { temperature: Math.min(1.2, Math.max(0, config.temperature)) }),
+    max_tokens: Math.min(16000, Math.max(5000, config.maxTokens || 1600)),
+    ...reasoning,
     response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: config.systemPrompt || 'Balas hanya dengan JSON valid.' },
       { role: 'user', content: prompt },
     ],
   });
-  const content = completion.choices?.[0]?.message?.content ?? '';
-  return JSON.parse(content);
+  const choice = completion.choices?.[0] ?? {};
+  const content = choice.message?.content ?? '';
+  const finishReason = choice.finish_reason ?? completion.choices?.[0]?.finish_reason ?? null;
+  const usage = completion.usage ?? null;
+  if (!content || !content.trim()) {
+    const detail = finishReason ? `respons terpotong (finish_reason=${finishReason})` : 'respons kosong';
+    const used = usage ? ` (completion_tokens=${usage.completion_tokens ?? '?'})` : '';
+    throw new Error(`Model tidak mengirim teks: ${detail}${used}. Coba naikkan Max tokens di Settings › AI.`);
+  }
+  if (finishReason === 'length') {
+    throw new Error(`Respons terpotong karena kehabisan token (completion_tokens=${usage?.completion_tokens ?? '?'}). Naikkan Max tokens di Settings › AI atau kecilkan durasi.`);
+  }
+  return parseJsonLoose(content);
 }
 
-export async function generateStoryboard({ mode, topic, script, duration, preset }) {
-  const config = aiConfig();
+export async function generateStoryboard({ mode, topic, script, duration, preset, userId }) {
+  let config = aiConfig(userId);
   const narrations = mode === 'script' ? splitScript(script, duration) : null;
 
   if (!config.configured) {
@@ -92,11 +464,17 @@ export async function generateStoryboard({ mode, topic, script, duration, preset
   }
 
   const prompt = buildPrompt({ mode, topic, script, duration, preset, narrations });
+  const strictPrompt = `${prompt}
+
+PENTING: balas HANYA satu objek JSON valid. Tanpa markdown, tanpa penjelasan. Gunakan tanda kutip ganda dan escape newline sebagai \\n di dalam string. Semua teks WAJIB Bahasa Indonesia; jangan memakai aksara Mandarin, Jepang, atau Korea.`;
   let lastError = null;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      const raw = await requestStoryboard(config, prompt);
-      const storyboard = normalizeStoryboard(raw, {
+      const raw = await requestStoryboard(config, attempt === 1 ? prompt : strictPrompt);
+      if (attempt < 3 && hasNonLatinScript(JSON.stringify(raw))) {
+        throw new Error('Respons memakai aksara non-Latin (Mandarin/Jepang/Korea). Ulangi dalam Bahasa Indonesia.');
+      }
+      const storyboard = normalizeStoryboard(sanitizeStoryboardLanguage(raw), {
         preset,
         targetDuration: duration,
         lockedNarrations: narrations,
@@ -105,22 +483,42 @@ export async function generateStoryboard({ mode, topic, script, duration, preset
       return { storyboard, source: 'ai' };
     } catch (error) {
       lastError = error;
+      if (attempt === 1) config = { ...config, maxTokens: Math.max(config.maxTokens, 8000) };
+      if (/kehabisan token|terpotong/.test(String(error?.message)) && attempt === 2) {
+        break;
+      }
     }
   }
   throw new Error(`AI gagal menghasilkan storyboard valid: ${lastError?.message ?? 'unknown error'}`);
 }
 
-export async function testAiConnection() {
-  const config = aiConfig();
-  if (!config.apiKey) throw new Error('API key kosong.');
-  const client = clientFor(config);
+export async function testAiConnection(userId) {
+  const config = aiConfig(userId);
+  if (!config.apiKey) throw new Error(config.provider === 'anthropic' ? 'Auth token kosong.' : 'API key kosong.');
   const startedAt = Date.now();
+  if (config.provider === 'anthropic') {
+    const result = await anthropicRequest(config, {
+      messages: [{ role: 'user', content: 'Balas dengan kata: OK' }],
+      maxTokens: 32,
+      temperature: 0,
+    });
+    return {
+      provider: config.provider,
+      model: result.model,
+      reply: result.reply.trim(),
+      baseUrl: config.baseUrl,
+      latencyMs: Date.now() - startedAt,
+      usage: result.usage,
+    };
+  }
+  const client = clientFor(config);
   const completion = await client.chat.completions.create({
     model: config.model,
     max_tokens: 16,
     messages: [{ role: 'user', content: 'Balas dengan kata: OK' }],
   });
   return {
+    provider: config.provider,
     model: completion.model ?? config.model,
     reply: completion.choices?.[0]?.message?.content?.trim() ?? '',
     baseUrl: config.baseUrl,
@@ -129,26 +527,56 @@ export async function testAiConnection() {
   };
 }
 
-export async function listAiModels() {
-  const config = aiConfig();
-  if (!config.apiKey) throw new Error('API key kosong.');
+export async function listAiModels(userId) {
+  const config = aiConfig(userId);
+  if (!config.apiKey) throw new Error(config.provider === 'anthropic' ? 'Auth token kosong.' : 'API key kosong.');
+  if (config.provider === 'anthropic') {
+    const response = await fetch(anthropicEndpoint(config.baseUrl, '/models'), {
+      headers: anthropicHeaders(config.apiKey),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await response.text();
+    let data = {};
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = {};
+    }
+    if (!response.ok && response.status === 404) {
+      return {
+        provider: config.provider,
+        baseUrl: config.baseUrl,
+        models: MODEL_CATALOG.anthropic,
+        catalog: MODEL_CATALOG.anthropic,
+        fallback: true,
+        note: 'Gateway tidak menyediakan daftar model; memakai katalog Claude bawaan.',
+      };
+    }
+    if (!response.ok) {
+      const detail = typeof data?.error === 'string' ? data.error
+        : data?.error?.message || text.slice(0, 180) || `HTTP ${response.status}`;
+      throw new Error(`Anthropic ${response.status}: ${detail}`);
+    }
+    const remote = (data.data ?? []).map((item) => item.id).filter(Boolean);
+    const models = [...new Set([...remote, ...MODEL_CATALOG.anthropic])].sort((a, b) => a.localeCompare(b));
+    return { provider: config.provider, baseUrl: config.baseUrl, models, catalog: MODEL_CATALOG.anthropic };
+  }
   const client = clientFor(config);
   const response = await client.models.list();
-  const models = (response.data ?? [])
-    .map((item) => item.id)
-    .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b));
-  return { baseUrl: config.baseUrl, models };
+  const remote = (response.data ?? []).map((item) => item.id).filter(Boolean);
+  const models = [...new Set([...remote, ...MODEL_CATALOG.openai])].sort((a, b) => a.localeCompare(b));
+  return { provider: config.provider, baseUrl: config.baseUrl, models, catalog: MODEL_CATALOG.openai };
 }
 
-export async function previewStoryboard({ topic, duration = 30 }) {
-  const config = aiConfig();
-  if (!config.apiKey) throw new Error('API key belum diatur. Simpan API key di menu AI.');
+export async function previewStoryboard({ topic, duration = 30, userId }) {
+  const config = aiConfig(userId);
+  if (!config.apiKey) throw new Error(config.provider === 'anthropic' ? 'Auth token belum diatur. Simpan di menu AI.' : 'API key belum diatur. Simpan API key di menu AI.');
   const startedAt = Date.now();
-  const storyboard = await requestStoryboard(config, buildPrompt({ mode: 'topic', topic, duration, preset: null }));
+  const storyboard = sanitizeStoryboardLanguage(await requestStoryboard(config, buildPrompt({ mode: 'topic', topic, duration, preset: null })));
   return {
     storyboard,
     latencyMs: Date.now() - startedAt,
     model: config.model,
+    provider: config.provider,
   };
 }

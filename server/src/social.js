@@ -128,7 +128,7 @@ async function publishYouTube(account, file, caption) {
       'x-upload-content-length': String(size),
     },
     body: JSON.stringify({
-      snippet: { title: caption.slice(0, 100) || 'StoryForge Studio', description: caption },
+      snippet: { title: caption.slice(0, 100) || 'Saiful Studio', description: caption },
       status: { privacyStatus: getSetting('render').youtubePrivacy || 'private' },
     }),
   });
