@@ -13,6 +13,7 @@
     "dev:server": "npm --workspace server run dev",
     "dev:web": "npm --workspace web run dev",
     "seed": "npm --workspace server run seed",
+    "admin:default": "node scripts/ensure-admin.mjs",
     "build": "node scripts/build-web.mjs",
     "build:standalone": "npm --workspace web run build:standalone",
     "start": "npm --workspace server run start"
