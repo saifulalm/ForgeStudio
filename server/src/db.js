@@ -200,6 +200,9 @@ if (db.prepare('SELECT COUNT(*) AS total FROM brand_presets WHERE is_default = 1
   const first = db.prepare('SELECT id FROM brand_presets ORDER BY created_at LIMIT 1').get();
   if (first) db.exec(`UPDATE brand_presets SET is_default = 1 WHERE id = '${first.id}'`);
 }
+if (!userColumns.includes('brand_preset_id')) {
+  db.exec('ALTER TABLE users ADD COLUMN brand_preset_id TEXT');
+}
 
 const generalRow = db.prepare("SELECT value FROM settings WHERE key = 'general'").get();
 if (generalRow) {

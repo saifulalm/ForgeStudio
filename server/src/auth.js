@@ -51,7 +51,7 @@ export function purgeExpiredSessions() {
 export function userForToken(token) {
   if (!token) return null;
   const row = q.get(
-    `SELECT u.id, u.email, u.name, u.role, u.status, u.preferences, u.created_at, u.last_login_at, s.expires_at
+    `SELECT u.id, u.email, u.name, u.role, u.status, u.preferences, u.brand_preset_id, u.created_at, u.last_login_at, s.expires_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = ?`,
     token,
@@ -75,6 +75,7 @@ export function userForToken(token) {
         return {};
       }
     })(),
+    brandPresetId: row.brand_preset_id ?? '',
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at,
   };

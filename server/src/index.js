@@ -45,9 +45,29 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint tidak dit
 
 const webDist = path.join(ROOT_DIR, 'web', 'dist');
 if (fs.existsSync(path.join(webDist, 'index.html'))) {
-  app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+  app.use(
+    express.static(webDist, {
+      index: false,
+      etag: true,
+      maxAge: 0,
+      setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+    }),
+  );
   app.get(/^(?!\/api|\/media|\/socket\.io).*/, (_req, res) => {
-    res.sendFile(path.join(webDist, 'index.html'));
+    let html;
+    try {
+      html = fs.readFileSync(path.join(webDist, 'index.html'), 'utf8');
+    } catch {
+      return res.status(503).send('UI belum dibangun.');
+    }
+    let version = '0';
+    try {
+      version = String(Math.round(fs.statSync(path.join(webDist, 'assets', 'app.js')).mtimeMs));
+    } catch {
+      version = String(Date.now());
+    }
+    html = html.replace(/(\/assets\/[^"'?]+\.(?:js|css))/g, `$1?v=${version}`);
+    return res.set('Cache-Control', 'no-cache').type('html').send(html);
   });
   console.log('Menyalin UI produksi dari web/dist');
 }

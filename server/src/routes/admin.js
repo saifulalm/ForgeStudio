@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DB_PATH, PROJECTS_DIR, getSetting, mapProject, nowIso, parseJson, q } from '../db.js';
+import { DB_PATH, PROJECTS_DIR, getBrandPreset, getBrandPresets, getSetting, mapProject, nowIso, parseJson, q } from '../db.js';
 import { hashPassword, requireAdmin } from '../auth.js';
 import { audit } from '../audit.js';
 import { runProcess } from '../services/tts.js';
@@ -62,11 +62,25 @@ router.get('/stats', (_req, res) => {
   });
 });
 
+function resolveUserPreset(value) {
+  const presets = getBrandPresets();
+  if (!presets.length) return null;
+  if (value === null || value === '') return null;
+  if (value) {
+    const found = getBrandPreset(String(value));
+    if (found) return found;
+  }
+  return presets.find((preset) => preset.isDefault) ?? presets[0] ?? null;
+}
+
 router.get('/users', (_req, res) => {
   const rows = q.all(
-    `SELECT u.id, u.email, u.name, u.role, u.status, u.created_at, u.last_login_at,
-       (SELECT COUNT(*) FROM projects p WHERE p.user_id = u.id) AS project_count
-     FROM users u ORDER BY u.created_at ASC`,
+    `SELECT u.id, u.email, u.name, u.role, u.status, u.created_at, u.last_login_at, u.brand_preset_id,
+       (SELECT COUNT(*) FROM projects p WHERE p.user_id = u.id) AS project_count,
+       bp.name AS brand_preset_name
+     FROM users u
+     LEFT JOIN brand_presets bp ON bp.id = u.brand_preset_id
+     ORDER BY u.created_at ASC`,
   );
   res.json({
     users: rows.map((row) => ({
@@ -75,6 +89,8 @@ router.get('/users', (_req, res) => {
       name: row.name,
       role: row.role,
       status: row.status,
+      brandPresetId: row.brand_preset_id ?? '',
+      brandPresetName: row.brand_preset_name ?? '',
       createdAt: row.created_at,
       lastLoginAt: row.last_login_at,
       projectCount: Number(row.project_count),
@@ -92,10 +108,11 @@ router.post('/users', (req, res) => {
   if (q.get('SELECT id FROM users WHERE email = ?', email)) {
     return res.status(409).json({ error: 'Email sudah terdaftar.' });
   }
+  const preset = resolveUserPreset(req.body?.brandPresetId);
   const { salt, hash } = hashPassword(password);
   const id = crypto.randomUUID();
   q.run(
-    'INSERT INTO users (id, email, name, password_hash, password_salt, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO users (id, email, name, password_hash, password_salt, role, status, brand_preset_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     email,
     name || email.split('@')[0],
@@ -103,10 +120,11 @@ router.post('/users', (req, res) => {
     salt,
     role,
     'active',
+    preset?.id ?? null,
     nowIso(),
   );
-  audit(req, 'admin.user.create', email, { role });
-  res.status(201).json({ ok: true, id });
+  audit(req, 'admin.user.create', email, { role, brandPreset: preset?.name ?? null });
+  res.status(201).json({ ok: true, id, brandPresetId: preset?.id ?? null });
 });
 
 router.put('/users/:id', (req, res) => {
@@ -116,6 +134,7 @@ router.put('/users/:id', (req, res) => {
   const nextRole = req.body?.role === 'admin' ? 'admin' : 'user';
   const nextStatus = req.body?.status === 'disabled' ? 'disabled' : 'active';
   const nextName = String(req.body?.name ?? target.name).trim().slice(0, 80) || target.name;
+  const nextPreset = resolveUserPreset(Object.prototype.hasOwnProperty.call(req.body ?? {}, 'brandPresetId') ? req.body.brandPresetId : target.brand_preset_id);
 
   if (target.id === req.user.id && (nextRole !== 'admin' || nextStatus !== 'active')) {
     return res.status(400).json({ error: 'Tidak bisa menurunkan atau menonaktifkan akun sendiri.' });
@@ -125,10 +144,10 @@ router.put('/users/:id', (req, res) => {
     if (admins <= 1) return res.status(400).json({ error: 'Harus ada minimal satu admin aktif.' });
   }
 
-  q.run('UPDATE users SET name = ?, role = ?, status = ? WHERE id = ?', nextName, nextRole, nextStatus, target.id);
+  q.run('UPDATE users SET name = ?, role = ?, status = ?, brand_preset_id = ? WHERE id = ?', nextName, nextRole, nextStatus, nextPreset?.id ?? null, target.id);
   if (nextStatus === 'disabled') q.run('DELETE FROM sessions WHERE user_id = ?', target.id);
-  audit(req, 'admin.user.update', target.email, { role: nextRole, status: nextStatus });
-  res.json({ ok: true });
+  audit(req, 'admin.user.update', target.email, { role: nextRole, status: nextStatus, brandPreset: nextPreset?.name ?? null });
+  res.json({ ok: true, brandPresetId: nextPreset?.id ?? null });
 });
 
 router.post('/users/:id/password', (req, res) => {

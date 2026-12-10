@@ -21,6 +21,7 @@ import MenuIcon from '@mui/icons-material/Menu';
 import MovieFilterIcon from '@mui/icons-material/MovieFilter';
 import MovieIcon from '@mui/icons-material/Movie';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
+import GroupIcon from '@mui/icons-material/Group';
 import SettingsIcon from '@mui/icons-material/Settings';
 import PersonIcon from '@mui/icons-material/Person';
 import SendIcon from '@mui/icons-material/Send';
@@ -51,12 +52,27 @@ export default function Layout() {
       items: [
         { to: '/profile', label: 'Profil', icon: <PersonIcon /> },
         { to: '/settings', label: 'Pengaturan', icon: <SettingsIcon /> },
+        ...(user?.role === 'admin' ? [{ to: '/admin?tab=1', label: 'Pengguna', icon: <GroupIcon /> }] : []),
       ],
     },
     ...(user?.role === 'admin'
-      ? [{ label: 'Admin', items: [{ to: '/admin', label: 'Admin Panel', icon: <AdminPanelSettingsIcon />, badge: 'ADMIN' }] }]
+      ? [
+          {
+            label: 'Admin',
+            items: [{ to: '/admin?tab=0', label: 'Admin Panel', icon: <AdminPanelSettingsIcon />, badge: 'ADMIN' }],
+          },
+        ]
       : []),
   ];
+
+  const activeTab = new URLSearchParams(location.search).get('tab') ?? '0';
+  const isItemActive = (to) => {
+    const [path, query] = to.split('?');
+    const pathMatch = location.pathname === path || (path !== '/' && location.pathname.startsWith(path));
+    if (!pathMatch) return false;
+    const wantedTab = new URLSearchParams(query).get('tab');
+    return wantedTab === null || wantedTab === activeTab;
+  };
 
   const drawer = (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -87,7 +103,7 @@ export default function Layout() {
                 key={item.to}
                 component={RouterLink}
                 to={item.to}
-                selected={location.pathname === item.to || (item.to !== '/' && location.pathname.startsWith(item.to))}
+                selected={isItemActive(item.to)}
                 onClick={() => setOpen(false)}
                 sx={{ borderRadius: 2, mt: 0.5 }}
               >

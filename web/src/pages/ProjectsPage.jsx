@@ -38,8 +38,9 @@ import { useAuth } from '../AuthContext.jsx';
 
 const emptyForm = { mode: 'topic', title: '', topic: '', script: '', duration: 60, filter: 'cinematic', brandPresetId: '' };
 
-function defaultPresetId(list) {
-  return (list.find((brand) => brand.isDefault) ?? list[0])?.id ?? '';
+function defaultPresetId(list, user) {
+  const mine = user?.brandPresetId && list.find((brand) => brand.id === user.brandPresetId);
+  return (mine ?? list.find((brand) => brand.isDefault) ?? list[0])?.id ?? '';
 }
 
 export default function ProjectsPage() {
@@ -51,9 +52,9 @@ export default function ProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ ...emptyForm, brandPresetId: defaultPresetId(brands) });
+  const [form, setForm] = useState({ ...emptyForm, brandPresetId: defaultPresetId(brands, user) });
   const openCreate = () => {
-    setForm({ ...emptyForm, brandPresetId: defaultPresetId(brands) });
+    setForm({ ...emptyForm, brandPresetId: defaultPresetId(brands, user) });
     setOpen(true);
   };
   const [creating, setCreating] = useState(false);
@@ -92,7 +93,7 @@ export default function ProjectsPage() {
     try {
       const { data } = await api.post('/projects', { ...form, duration: clampDuration(form.duration) });
       setOpen(false);
-      setForm({ ...emptyForm, brandPresetId: defaultPresetId(brands) });
+      setForm({ ...emptyForm, brandPresetId: defaultPresetId(brands, user) });
       navigate(`/projects/${data.project.id}`);
     } catch (err) {
       setError(errorMessage(err));

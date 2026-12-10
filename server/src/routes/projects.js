@@ -23,9 +23,11 @@ function projectForUser(req, id) {
   return row;
 }
 
-function resolvePreset(brandPresetId) {
+function resolvePreset(brandPresetId, user) {
   const presets = getBrandPresets();
   if (brandPresetId && getBrandPreset(brandPresetId)) return getBrandPreset(brandPresetId);
+  const userPreset = getBrandPreset(user?.brandPresetId);
+  if (userPreset) return userPreset;
   return presets.find((preset) => preset.isDefault) || presets[0] || null;
 }
 
@@ -55,7 +57,7 @@ router.post('/', (req, res) => {
   const script = String(req.body?.script ?? '').trim();
   const duration = clampDuration(req.body?.duration, 60);
   const filter = normalizeFilter(req.body?.filter);
-  const preset = resolvePreset(req.body?.brandPresetId);
+  const preset = resolvePreset(req.body?.brandPresetId, req.user);
 
   if (mode === 'topic' && !topic) return res.status(400).json({ error: 'Topik wajib diisi untuk mode AI.' });
   if (mode === 'script' && !script) return res.status(400).json({ error: 'Naskah wajib diisi untuk mode naskah.' });
@@ -161,7 +163,7 @@ router.put('/:id', (req, res) => {
   const duration = clampDuration(req.body?.duration, row.duration);
   const filter = normalizeFilter(req.body?.filter ?? row.filter);
   const presetId = req.body?.brandPresetId ?? row.brand_preset_id;
-  const preset = resolvePreset(presetId);
+  const preset = resolvePreset(presetId, req.user);
   if (!preset) return res.status(400).json({ error: 'Brand preset tidak ditemukan.' });
 
   let storyboard = parseJson(row.storyboard, null);
@@ -202,7 +204,7 @@ router.delete('/:id', (req, res) => {
 router.post('/:id/generate', async (req, res) => {
   const row = projectForUser(req, req.params.id);
   if (!row) return res.status(404).json({ error: 'Proyek tidak ditemukan.' });
-  const preset = resolvePreset(row.brand_preset_id);
+  const preset = resolvePreset(row.brand_preset_id, req.user);
   if (!preset) return res.status(400).json({ error: 'Brand preset tidak ditemukan.' });
 
   try {
@@ -279,7 +281,7 @@ router.post('/:id/render', async (req, res) => {
 
   const project = mapProject(row);
   project.storyboard = storyboard;
-  const job = await startRender({ project, preset: resolvePreset(row.brand_preset_id), io: req.app.locals.io });
+  const job = await startRender({ project, preset: resolvePreset(row.brand_preset_id, req.user), io: req.app.locals.io });
   audit(req, 'project.render', row.id, { jobId: job.id, duration: totalDuration(project.scenes ?? storyboard.scenes) });
   res.status(202).json({ job });
 });

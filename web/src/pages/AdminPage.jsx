@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -39,11 +40,86 @@ import { api, errorMessage, formatBytes, formatDate } from '../api.js';
 import { statusMeta } from '../constants.js';
 import { useAuth } from '../AuthContext.jsx';
 
-const emptyUser = { name: '', email: '', password: '', role: 'user' };
+const emptyUser = { name: '', email: '', password: '', role: 'user', brandPresetId: '' };
+
+function ColorField({ label, value, onChange }) {
+  return (
+    <TextField
+      label={label}
+      type="color"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      fullWidth
+      size="small"
+      sx={{ '& input': { height: 32, cursor: 'pointer' } }}
+    />
+  );
+}
+
+function PresetDetail({ preset, onCustomize, onMakeDefault }) {
+  if (!preset) {
+    return (
+      <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'action.hover' }}>
+        <Typography variant="body2" color="text.secondary">
+          Belum ada brand preset. Buat dulu — preset terbaik akan jadi default dan dipakai user ini otomatis.
+        </Typography>
+      </Paper>
+    );
+  }
+  const swatches = ['background', 'accent', 'text', 'secondary'];
+  return (
+    <Paper variant="outlined" sx={{ p: 1.5 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+        <Typography variant="subtitle2" noWrap>
+          {preset.name}
+          {preset.isDefault ? ' · Default' : ''}
+        </Typography>
+        <Stack direction="row" spacing={0.5}>
+          {onMakeDefault && !preset.isDefault ? (
+            <Button size="small" onClick={onMakeDefault}>
+              Jadikan default
+            </Button>
+          ) : null}
+          {onCustomize ? (
+            <Button size="small" variant="outlined" onClick={onCustomize}>
+              Sesuaikan
+            </Button>
+          ) : null}
+        </Stack>
+      </Stack>
+      <Stack direction="row" spacing={1} mt={1}>
+        {swatches.map((key) => (
+          <Tooltip key={key} title={key}>
+            <Box sx={{ width: 32, height: 20, borderRadius: 1, border: '1px solid', borderColor: 'divider', bgcolor: preset.palette?.[key] ?? 'transparent' }} />
+          </Tooltip>
+        ))}
+      </Stack>
+      <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+        Font: {preset.font || '-'} · Template: {preset.subtitleTemplate || '-'} · {preset.highlights?.categories?.length ?? 0} kategori highlight
+      </Typography>
+    </Paper>
+  );
+}
 
 export default function AdminPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const value = Number(searchParams.get('tab'));
+    return Number.isInteger(value) && value >= 0 && value <= 7 ? value : 0;
+  });
+
+  useEffect(() => {
+    const value = Number(searchParams.get('tab'));
+    if (Number.isInteger(value) && value >= 0 && value <= 7) setTab(value);
+  }, [searchParams]);
+
+  const changeTab = (value) => {
+    setTab(value);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', String(value));
+    setSearchParams(next, { replace: true });
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -55,6 +131,9 @@ export default function AdminPage() {
   const [system, setSystem] = useState(null);
   const [posts, setPosts] = useState([]);
   const [serverErrors, setServerErrors] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [brandFonts, setBrandFonts] = useState([]);
+  const [presetEdit, setPresetEdit] = useState(null);
   const [userDialog, setUserDialog] = useState(null);
   const [resetUser, setResetUser] = useState(null);
   const [resetPassword, setResetPassword] = useState('');
@@ -64,7 +143,7 @@ export default function AdminPage() {
 
   const load = async () => {
     try {
-      const [statsRes, usersRes, projectsRes, jobsRes, auditRes, systemRes, postsRes, errorsRes] = await Promise.all([
+      const [statsRes, usersRes, projectsRes, jobsRes, auditRes, systemRes, postsRes, errorsRes, brandsRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/admin/projects'),
@@ -73,6 +152,7 @@ export default function AdminPage() {
         api.get('/admin/system'),
         api.get('/admin/posts'),
         api.get('/admin/errors', { params: { limit: 50 } }),
+        api.get('/settings/brands'),
       ]);
       setStats(statsRes.data);
       setUsers(usersRes.data.users ?? []);
@@ -82,6 +162,8 @@ export default function AdminPage() {
       setSystem(systemRes.data);
       setPosts(postsRes.data.posts ?? []);
       setServerErrors(errorsRes.data.errors ?? []);
+      setBrands(brandsRes.data.brands ?? []);
+      if (brandsRes.data.fonts?.length) setBrandFonts(brandsRes.data.fonts);
       setError('');
     } catch (err) {
       setError(errorMessage(err));
@@ -121,6 +203,39 @@ export default function AdminPage() {
       setError(errorMessage(err));
     } finally {
       setBusy('');
+    }
+  };
+
+  const openNewUser = () => {
+    const defaultPreset = brands.find((brand) => brand.isDefault) ?? brands[0];
+    setUserDialog({ ...emptyUser, brandPresetId: defaultPreset?.id ?? '' });
+  };
+
+  const selectedPreset = brands.find((brand) => brand.id === userDialog?.brandPresetId) ?? null;
+
+  const savePreset = async () => {
+    if (!presetEdit) return;
+    setBusy('preset');
+    try {
+      const { data } = await api.put(`/settings/brands/${presetEdit.id}`, presetEdit);
+      setBrands(data.brands ?? []);
+      if (data.fonts?.length) setBrandFonts(data.fonts);
+      setPresetEdit(null);
+      setToast('Brand preset diperbarui.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const makePresetDefault = async (id) => {
+    try {
+      const { data } = await api.post(`/settings/brands/${id}/default`);
+      setBrands(data.brands ?? []);
+      setToast('Preset dijadikan default untuk user baru.');
+    } catch (err) {
+      setError(errorMessage(err));
     }
   };
 
@@ -195,7 +310,7 @@ export default function AdminPage() {
       {error ? <Alert severity="error" sx={{ my: 2 }} onClose={() => setError('')}>{error}</Alert> : null}
 
       <Paper variant="outlined" sx={{ mt: 2, borderColor: 'rgba(255,255,255,0.08)' }}>
-        <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons="auto" sx={{ px: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <Tabs value={tab} onChange={(_, value) => changeTab(value)} variant="scrollable" scrollButtons="auto" sx={{ px: 1, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
           <Tab label="Ringkasan" />
           <Tab label={`Pengguna (${users.length})`} />
           <Tab label={`Proyek (${projects.length})`} />
@@ -275,8 +390,20 @@ export default function AdminPage() {
 
           {tab === 1 && (
             <Box>
-              <Stack direction="row" justifyContent="flex-end" mb={2}>
-                <Button variant="contained" startIcon={<AddIcon />} onClick={() => setUserDialog({ ...emptyUser })}>
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                alignItems={{ xs: 'stretch', sm: 'center' }}
+                justifyContent="space-between"
+                spacing={1.5}
+                mb={2}
+              >
+                <Box>
+                  <Typography variant="h6">Daftar Pengguna</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Kelola akun yang boleh masuk, role admin atau kreator, dan brand preset-nya.
+                  </Typography>
+                </Box>
+                <Button variant="contained" startIcon={<AddIcon />} onClick={openNewUser}>
                   Tambah user
                 </Button>
               </Stack>
@@ -287,6 +414,7 @@ export default function AdminPage() {
                       <TableCell>Nama</TableCell>
                       <TableCell>Email</TableCell>
                       <TableCell>Role</TableCell>
+                      <TableCell>Brand preset</TableCell>
                       <TableCell>Status</TableCell>
                       <TableCell>Proyek</TableCell>
                       <TableCell>Login terakhir</TableCell>
@@ -300,6 +428,9 @@ export default function AdminPage() {
                         <TableCell>{item.email}</TableCell>
                         <TableCell>
                           <Chip size="small" label={item.role} color={item.role === 'admin' ? 'primary' : 'default'} variant={item.role === 'admin' ? 'filled' : 'outlined'} />
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" label={item.brandPresetName || 'Default'} variant="outlined" />
                         </TableCell>
                         <TableCell>
                           <Chip size="small" label={item.status} color={item.status === 'active' ? 'success' : 'error'} variant="outlined" />
@@ -557,45 +688,87 @@ export default function AdminPage() {
         </Box>
       </Paper>
 
-      <Dialog open={Boolean(userDialog)} onClose={() => setUserDialog(null)} maxWidth="xs" fullWidth>
+      <Dialog open={Boolean(userDialog)} onClose={() => setUserDialog(null)} maxWidth="sm" fullWidth>
         <DialogTitle>{userDialog?.id ? 'Edit user' : 'Tambah user'}</DialogTitle>
         <DialogContent>
           {userDialog ? (
             <Stack spacing={2} mt={1}>
-              <TextField label="Nama" value={userDialog.name} onChange={(event) => setUserDialog({ ...userDialog, name: event.target.value })} fullWidth />
+              <Typography variant="overline" color="text.secondary">
+                Detail akun
+              </Typography>
+              <TextField
+                label="Nama"
+                value={userDialog.name}
+                onChange={(event) => setUserDialog({ ...userDialog, name: event.target.value })}
+                helperText="Nama yang tampil di header dan audit log. Kosong = pakai bagian depan email."
+                fullWidth
+              />
               <TextField
                 label="Email"
+                type="email"
                 value={userDialog.email}
                 onChange={(event) => setUserDialog({ ...userDialog, email: event.target.value })}
+                helperText="Email ini yang dipakai untuk login."
                 fullWidth
                 disabled={Boolean(userDialog.id)}
               />
               {!userDialog.id ? (
                 <TextField
-                  label="Password"
+                  label="Password awal"
                   type="password"
                   value={userDialog.password}
                   onChange={(event) => setUserDialog({ ...userDialog, password: event.target.value })}
-                  helperText="Minimal 8 karakter"
+                  helperText="Minimal 8 karakter. Berikan ke user, lalu minta ganti di Pengaturan › Profil."
                   fullWidth
                 />
               ) : null}
-              <FormControl fullWidth>
-                <InputLabel>Role</InputLabel>
-                <Select label="Role" value={userDialog.role} onChange={(event) => setUserDialog({ ...userDialog, role: event.target.value })}>
-                  <MenuItem value="user">User</MenuItem>
-                  <MenuItem value="admin">Admin</MenuItem>
-                </Select>
-              </FormControl>
-              {userDialog.id ? (
+              <Stack direction="row" spacing={2}>
                 <FormControl fullWidth>
-                  <InputLabel>Status</InputLabel>
-                  <Select label="Status" value={userDialog.status} onChange={(event) => setUserDialog({ ...userDialog, status: event.target.value })}>
-                    <MenuItem value="active">Aktif</MenuItem>
-                    <MenuItem value="disabled">Nonaktif</MenuItem>
+                  <InputLabel>Role</InputLabel>
+                  <Select label="Role" value={userDialog.role} onChange={(event) => setUserDialog({ ...userDialog, role: event.target.value })}>
+                    <MenuItem value="user">User — hanya proyek sendiri</MenuItem>
+                    <MenuItem value="admin">Admin — akses panel admin</MenuItem>
                   </Select>
                 </FormControl>
-              ) : null}
+                {userDialog.id ? (
+                  <FormControl fullWidth>
+                    <InputLabel>Status</InputLabel>
+                    <Select label="Status" value={userDialog.status} onChange={(event) => setUserDialog({ ...userDialog, status: event.target.value })}>
+                      <MenuItem value="active">Aktif</MenuItem>
+                      <MenuItem value="disabled">Nonaktif</MenuItem>
+                    </Select>
+                  </FormControl>
+                ) : null}
+              </Stack>
+              <Typography variant="overline" color="text.secondary" sx={{ pt: 1 }}>
+                Brand preset
+              </Typography>
+              <FormControl fullWidth>
+                <InputLabel>Brand preset</InputLabel>
+                <Select
+                  label="Brand preset"
+                  value={userDialog.brandPresetId}
+                  onChange={(event) => setUserDialog({ ...userDialog, brandPresetId: event.target.value })}
+                >
+                  <MenuItem value="">
+                    <em>Tanpa preset (pakai default)</em>
+                  </MenuItem>
+                  {brands.map((brand) => (
+                    <MenuItem key={brand.id} value={brand.id}>
+                      {brand.name}
+                      {brand.isDefault ? ' · Default' : ''}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <Typography variant="caption" color="text.secondary">
+                Preset ini otomatis dipakai setiap user ini membuat proyek baru, dan tetap bisa diganti per proyek.
+              </Typography>
+              <PresetDetail
+                preset={selectedPreset}
+                onCustomize={() => setPresetEdit(JSON.parse(JSON.stringify(selectedPreset)))}
+                onMakeDefault={selectedPreset ? () => makePresetDefault(selectedPreset.id) : undefined}
+              />
             </Stack>
           ) : null}
         </DialogContent>
@@ -603,6 +776,63 @@ export default function AdminPage() {
           <Button onClick={() => setUserDialog(null)}>Batal</Button>
           <Button variant="contained" onClick={saveUser} disabled={busy === 'user'}>
             Simpan
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(presetEdit)} onClose={() => setPresetEdit(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>Sesuaikan brand preset</DialogTitle>
+        <DialogContent>
+          {presetEdit ? (
+            <Stack spacing={2} mt={1}>
+              <TextField label="Nama preset" value={presetEdit.name ?? ''} onChange={(event) => setPresetEdit({ ...presetEdit, name: event.target.value })} fullWidth />
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                {['background', 'accent', 'text', 'secondary'].map((key) => (
+                  <ColorField
+                    key={key}
+                    label={key}
+                    value={presetEdit.palette?.[key] ?? '#000000'}
+                    onChange={(value) => setPresetEdit({ ...presetEdit, palette: { ...presetEdit.palette, [key]: value } })}
+                  />
+                ))}
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <FormControl fullWidth>
+                  <InputLabel>Font subtitle</InputLabel>
+                  <Select label="Font subtitle" value={presetEdit.font ?? ''} onChange={(event) => setPresetEdit({ ...presetEdit, font: event.target.value })}>
+                    {brandFonts.map((font) => (
+                      <MenuItem key={font} value={font}>
+                        {font}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <TextField
+                  label="Template subtitle"
+                  value={presetEdit.subtitleTemplate ?? ''}
+                  onChange={(event) => setPresetEdit({ ...presetEdit, subtitleTemplate: event.target.value })}
+                  helperText="Contoh: {highlight} — pakai {highlight} untuk kata kunci."
+                  fullWidth
+                />
+              </Stack>
+              <Box sx={{ p: 2, borderRadius: 2, bgcolor: presetEdit.palette?.background ?? '#000', border: '1px solid', borderColor: 'divider' }}>
+                <Typography variant="caption" sx={{ color: presetEdit.palette?.accent ?? '#fff', fontFamily: presetEdit.font, letterSpacing: 1 }}>
+                  {presetEdit.name || 'Pratinjau preset'}
+                </Typography>
+                <Typography variant="h6" sx={{ color: presetEdit.palette?.text ?? '#fff', fontFamily: presetEdit.font }}>
+                  {(presetEdit.subtitleTemplate || '{highlight}').replace('{highlight}', 'Cahaya di ujung lorong')}
+                </Typography>
+              </Box>
+              <Typography variant="caption" color="text.secondary">
+                Perubahan tersimpan ke preset ini dan langsung dipakai semua proyek yang memakainya.
+              </Typography>
+            </Stack>
+          ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 3 }}>
+          <Button onClick={() => setPresetEdit(null)}>Batal</Button>
+          <Button variant="contained" onClick={savePreset} disabled={busy === 'preset'}>
+            Simpan preset
           </Button>
         </DialogActions>
       </Dialog>
