@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 
 import edge_tts
 
@@ -113,6 +114,22 @@ def expand_words(boundaries):
     return words
 
 
+def synthesize_with_retry(text, voice, rate, pitch, attempts=3):
+    """edge-tts sering gagal sesaat (koneksi ditutup); ulangi beberapa kali."""
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            audio, boundaries = asyncio.run(synthesize(text, voice, rate, pitch))
+            if audio:
+                return audio, boundaries
+            last_error = RuntimeError("edge-tts returned no audio")
+        except Exception as error:  # noqa: BLE001 - variasi error jaringan edge-tts
+            last_error = error
+        if attempt < attempts:
+            time.sleep(2 * attempt)
+    raise last_error
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--text-file", required=True)
@@ -132,7 +149,11 @@ def main():
         print(json.dumps({"error": "Narration text is empty"}))
         sys.exit(2)
 
-    audio, boundaries = asyncio.run(synthesize(text, args.voice, args.rate, args.pitch))
+    try:
+        audio, boundaries = synthesize_with_retry(text, args.voice, args.rate, args.pitch)
+    except Exception as error:  # noqa: BLE001
+        print(json.dumps({"error": f"edge-tts gagal setelah 3 percobaan: {error}"}))
+        sys.exit(4)
     words = expand_words(boundaries)
     if not audio:
         print(json.dumps({"error": "edge-tts returned no audio"}))

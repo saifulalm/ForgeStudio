@@ -107,8 +107,8 @@ function anthropicHeaders(apiKey) {
 
 async function anthropicRequest(config, { system, messages, maxTokens, temperature, tools, toolChoice }) {
   const tokenLimit = Math.min(16000, Math.max(64, Number(maxTokens) || 1024));
-  const budget = clampThinkingBudget(config.thinking?.budgetTokens);
-  const useThinking = Boolean(config.thinking?.enabled) && tokenLimit > budget;
+  const budget = Math.min(clampThinkingBudget(config.thinking?.budgetTokens), Math.max(1024, tokenLimit - 4096));
+  const useThinking = Boolean(config.thinking?.enabled) && tokenLimit > budget + 512;
   const body = {
     model: config.model,
     max_tokens: tokenLimit,
@@ -404,9 +404,9 @@ const STORYBOARD_TOOL = {
 
 async function requestStoryboard(config, prompt) {
   if (config.provider === 'anthropic') {
-    const baseTokens = Math.max(4096, Number(config.maxTokens) || 0);
+    const baseTokens = Math.min(16000, Math.max(12000, Number(config.maxTokens) || 0));
     const tokenLimit = config.thinking?.enabled
-      ? Math.min(16000, Math.max(baseTokens, clampThinkingBudget(config.thinking.budgetTokens) + 2048))
+      ? Math.min(16000, Math.max(baseTokens, clampThinkingBudget(config.thinking.budgetTokens) + 4000))
       : baseTokens;
     const result = await anthropicRequest(config, {
       system: config.systemPrompt || 'Balas hanya dengan JSON valid tanpa penjelasan.',
@@ -483,10 +483,13 @@ PENTING: balas HANYA satu objek JSON valid. Tanpa markdown, tanpa penjelasan. Gu
         lockedNarrations: narrations,
       });
       if (!storyboard.title) storyboard.title = topic ? String(topic).trim().slice(0, 90) : 'Storyboard tanpa judul';
+      if (mode === 'topic' && storyboard.scenes.length < 4) {
+        throw new Error(`Model hanya menghasilkan ${storyboard.scenes.length} scene, cerita belum utuh. Ganti model di Settings > AI (mis. claude-sonnet-4-5).`);
+      }
       return { storyboard, source: 'ai' };
     } catch (error) {
       lastError = error;
-      if (attempt === 1) config = { ...config, maxTokens: Math.max(config.maxTokens, 8000) };
+      if (attempt === 1) config = { ...config, maxTokens: 16000 };
       if (/kehabisan token|terpotong/.test(String(error?.message)) && attempt === 2) {
         break;
       }

@@ -103,15 +103,18 @@ export async function startRender({ project, preset, io }) {
       if (fs.existsSync(outputLocation)) fs.rmSync(outputLocation);
 
       const serveUrl = await getServeUrl((percent) => {
-        const pct = Math.round(percent * 8);
+        const ratio = percent > 1 ? percent / 100 : percent;
+        const pct = Math.min(8, Math.max(0, Math.round(ratio * 8)));
         update({ stage: 'bundling', progress: pct, message: 'Menyiapkan komponen video' });
         emit({ stage: 'bundling', percent: pct, message: 'Menyiapkan komponen video' });
       });
 
+      const browserExecutable = process.env.REMOTION_BROWSER || undefined;
       const composition = await selectComposition({
         serveUrl,
         id: COMPOSITION_ID,
         inputProps: props,
+        browserExecutable,
       });
 
       let lastEmit = 0;
@@ -123,6 +126,7 @@ export async function startRender({ project, preset, io }) {
         concurrency: Number(settings.render?.concurrency ?? 4),
         outputLocation,
         inputProps: props,
+        browserExecutable,
         onProgress: ({ progress }) => {
           const percent = Math.min(99, Math.round(progress * 100));
           const now = Date.now();
