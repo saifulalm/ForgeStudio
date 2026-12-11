@@ -10,7 +10,7 @@ const ACTOR = 'script:ensure-admin';
 const USAGE = `Pastikan akun admin default tersedia.
 
 Pemakaian:
-  npm run admin:default
+  npm run admin:default   # selalu membuat password baru lalu mencetaknya
   node scripts/ensure-admin.mjs [opsi]
 
 Opsi:
