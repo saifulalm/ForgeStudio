@@ -44,6 +44,7 @@ export interface VideoProps {
   bgmVolume?: number;
   fadeOut?: number;
   filter?: string;
+  atmosphere?: string;
   width?: number;
   height?: number;
   fps?: number;

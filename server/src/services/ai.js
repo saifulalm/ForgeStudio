@@ -26,14 +26,23 @@ export const MODEL_CATALOG = {
   openai: [
     'gpt-5',
     'gpt-5-mini',
+    'gpt-5-nano',
     'gpt-4.1',
     'gpt-4.1-mini',
     'gpt-4o',
     'gpt-4o-mini',
     'o3',
+    'o3-pro',
+    'o3-mini',
     'o4-mini',
   ],
 };
+
+/**
+ * Model yang dilaporkan reasoning/thinking dan perlu `reasoning_effort`.
+ * Dipakai untuk menentukan apakah parameter effort dikirim ke API.
+ */
+export const REASONING_MODEL_PATTERN = /^(o\d|gpt-5)/i;
 
 export const REASONING_EFFORTS = ['low', 'medium', 'high'];
 
@@ -426,7 +435,7 @@ async function requestStoryboard(config, prompt) {
   }
   const client = clientFor(config);
   const effort = config.reasoningEffort;
-  const reasoning = effort && /^(o\d|gpt-5)/i.test(config.model)
+  const reasoning = effort && REASONING_MODEL_PATTERN.test(config.model)
     ? { reasoning_effort: effort }
     : {};
   const completion = await client.chat.completions.create({

@@ -5,7 +5,15 @@ import { PROJECTS_DIR, getBrandPreset, getBrandPresets, getSetting, mapProject, 
 import { requireAuth } from '../auth.js';
 import { audit } from '../audit.js';
 import { generateStoryboard } from '../services/ai.js';
-import { DURATION_MAX, DURATION_MIN, normalizeFilter, normalizeStoryboard } from '../services/storyboard.js';
+import {
+  ATMOSPHERES,
+  DURATION_MAX,
+  DURATION_MIN,
+  normalizeAtmosphere,
+  normalizeFilter,
+  normalizeStoryboard,
+} from '../services/storyboard.js';
+import { VISUAL_LOOKS, lookById, normalizeLook } from '../services/looks.js';
 import { generateAudio } from '../services/tts.js';
 import { startRender, totalDuration } from '../services/render.js';
 
@@ -56,7 +64,9 @@ router.post('/', (req, res) => {
   const topic = String(req.body?.topic ?? '').trim();
   const script = String(req.body?.script ?? '').trim();
   const duration = clampDuration(req.body?.duration, 60);
-  const filter = normalizeFilter(req.body?.filter);
+  const look = normalizeLook(req.body?.look);
+  const filter = normalizeFilter(req.body?.filter ?? lookById(look).filter);
+  const atmosphere = normalizeAtmosphere(req.body?.atmosphere);
   const preset = resolvePreset(req.body?.brandPresetId, req.user);
 
   if (mode === 'topic' && !topic) return res.status(400).json({ error: 'Topik wajib diisi untuk mode AI.' });
@@ -68,8 +78,8 @@ router.post('/', (req, res) => {
   const bgm = getSetting('tts').bgmFile;
   const bgmUrl = bgm ? `/media/bgm/${encodeURIComponent(bgm)}` : null;
   q.run(
-    `INSERT INTO projects (id, user_id, title, mode, topic, source_script, duration, filter, brand_preset_id, status, bgm_url, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+    `INSERT INTO projects (id, user_id, title, mode, topic, source_script, duration, filter, look, atmosphere, brand_preset_id, status, bgm_url, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
     id,
     req.user.id,
     (title || topic || 'Proyek tanpa judul').slice(0, 120),
@@ -78,6 +88,8 @@ router.post('/', (req, res) => {
     script || null,
     duration,
     filter,
+    look,
+    atmosphere,
     preset.id,
     bgmUrl,
     timestamp,
@@ -121,6 +133,9 @@ router.get('/:id/storyboard', (req, res) => {
     totalSeconds: Number(totalSeconds.toFixed(2)),
     scenes,
     filter: normalizeFilter(row.filter),
+    look: normalizeLook(row.look),
+    looks: VISUAL_LOOKS,
+    atmospheres: ATMOSPHERES,
     preset: preset
       ? { id: preset.id, name: preset.name, palette: preset.palette, font: preset.font }
       : null,
@@ -141,6 +156,8 @@ router.get('/:id', (req, res) => {
     vttText,
     preset: getBrandPreset(row.brand_preset_id),
     presets: getBrandPresets(),
+    looks: VISUAL_LOOKS,
+    atmospheres: ATMOSPHERES,
     jobs: jobs.map((job) => ({
       id: job.id,
       status: job.status,
@@ -161,7 +178,9 @@ router.put('/:id', (req, res) => {
 
   const title = String(req.body?.title ?? row.title).trim().slice(0, 120) || row.title;
   const duration = clampDuration(req.body?.duration, row.duration);
-  const filter = normalizeFilter(req.body?.filter ?? row.filter);
+  const look = normalizeLook(req.body?.look ?? row.look);
+  const filter = normalizeFilter(req.body?.filter ?? lookById(look).filter ?? row.filter);
+  const atmosphere = normalizeAtmosphere(req.body?.atmosphere ?? row.atmosphere);
   const presetId = req.body?.brandPresetId ?? row.brand_preset_id;
   const preset = resolvePreset(presetId, req.user);
   if (!preset) return res.status(400).json({ error: 'Brand preset tidak ditemukan.' });
@@ -176,11 +195,13 @@ router.put('/:id', (req, res) => {
   }
 
   q.run(
-    `UPDATE projects SET title = ?, duration = ?, filter = ?, brand_preset_id = ?, storyboard = ?, updated_at = ?
+    `UPDATE projects SET title = ?, duration = ?, filter = ?, look = ?, atmosphere = ?, brand_preset_id = ?, storyboard = ?, updated_at = ?
      WHERE id = ?`,
     title,
     duration,
     filter,
+    look,
+    atmosphere,
     preset.id,
     storyboard ? JSON.stringify(storyboard) : null,
     nowIso(),

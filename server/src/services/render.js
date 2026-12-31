@@ -3,6 +3,7 @@ import path from 'node:path';
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
 import { PROJECTS_DIR, ROOT_DIR, getSetting, q, nowIso, uid } from '../db.js';
+import { lookById, normalizeLook } from './looks.js';
 
 const COMPOSITION_ID = 'StoryForge';
 const MEDIA_HOST = 'http://127.0.0.1';
@@ -31,12 +32,23 @@ async function getServeUrl(onProgress) {
 
 export function buildRenderProps(project, preset, settings) {
   const storyboard = project.storyboard ?? { scenes: [] };
-  const scenes = project.scenes?.length ? project.scenes : storyboard.scenes ?? [];
+  const rawScenes = project.scenes?.length ? project.scenes : storyboard.scenes ?? [];
+
+  // Gaya visual (look) adalah overlay saat render: filter dan kamera look
+  // tidak pernah menimpa data storyboard di database, sehingga pengguna masih
+  // bisa mengedit kamera per scene tanpa kehilangan setelan sebelumnya.
+  const look = lookById(normalizeLook(project.look));
+  const scenes = look.camera
+    ? rawScenes.map((scene) => ({ ...scene, camera: look.camera }))
+    : rawScenes;
+  const effectiveFilter = look.filter ?? project.filter ?? 'none';
+
   const vttPath = path.join(PROJECTS_DIR, project.id, 'narasi.vtt');
   const vttText = project.vttUrl && fs.existsSync(vttPath) ? fs.readFileSync(vttPath, 'utf8') : null;
   return {
     storyboard: { ...storyboard, scenes },
-    filter: project.filter ?? 'none',
+    filter: effectiveFilter,
+    atmosphere: project.atmosphere ?? 'none',
     vttText,
     brandPreset: preset
       ? {

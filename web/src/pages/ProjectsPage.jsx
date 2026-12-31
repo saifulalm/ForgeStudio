@@ -34,9 +34,11 @@ import { useNavigate } from 'react-router-dom';
 import { api, errorMessage, formatDate } from '../api.js';
 import { statusMeta, DURATION_MIN, DURATION_MAX, DURATION_PRESETS, filterLabel, clampDuration, formatSeconds } from '../constants.js';
 import FilterPicker from '../components/FilterPicker.jsx';
+import LookPicker, { lookById } from '../components/LookPicker.jsx';
+import AtmospherePicker from '../components/AtmospherePicker.jsx';
 import { useAuth } from '../AuthContext.jsx';
 
-const emptyForm = { mode: 'topic', title: '', topic: '', script: '', duration: 60, filter: 'cinematic', brandPresetId: '' };
+const emptyForm = { mode: 'topic', title: '', topic: '', script: '', duration: 60, filter: 'cinematic', look: 'none', atmosphere: 'none', brandPresetId: '' };
 
 function defaultPresetId(list, user) {
   const mine = user?.brandPresetId && list.find((brand) => brand.id === user.brandPresetId);
@@ -176,6 +178,9 @@ export default function ProjectsPage() {
                       <Chip size="small" variant="outlined" label={`${project.sceneCount ?? project.storyboard?.scenes?.length ?? 0} scene`} />
                       <Chip size="small" variant="outlined" label={`${project.storyboardSeconds || Math.round(project.duration)} detik`} />
                       <Chip size="small" variant="outlined" label={filterLabel(project.filter)} />
+                      {project.look && project.look !== 'none' ? (
+                        <Chip size="small" variant="outlined" label={lookById(project.look).label} />
+                      ) : null}
                       <Chip size="small" variant="outlined" label={project.mode === 'script' ? 'Naskah' : 'AI'} />
                     </Stack>
                     <Typography variant="caption" color="text.secondary" display="block" mt={2}>
@@ -277,6 +282,18 @@ export default function ProjectsPage() {
                   />
                 ))}
               </Stack>
+              <Box>
+                <LookPicker
+                  value={form.look}
+                  onChange={(next) => {
+                    const picked = lookById(next);
+                    setForm({ ...form, look: next, filter: picked.filter ?? form.filter });
+                  }}
+                />
+              </Box>
+              <Box>
+                <AtmospherePicker value={form.atmosphere} onChange={(next) => setForm({ ...form, atmosphere: next })} />
+              </Box>
               <Box>
                 <Typography variant="overline" color="text.secondary" display="block">
                   Filter visual

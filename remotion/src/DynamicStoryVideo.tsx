@@ -4,6 +4,7 @@ import type { VideoProps } from './types';
 import { paletteOf, parseVtt, wordsFromScenes } from './lib/subtitles';
 import { filterCss } from './lib/filters';
 import { FilterLayer } from './layers/FilterLayer';
+import { AtmosphereLayer } from './layers/AtmosphereLayer';
 import { Sky } from './layers/Sky';
 import { Environment } from './layers/Environment';
 import { Actors } from './layers/Actors';
@@ -49,6 +50,7 @@ export const DynamicStoryVideo = (props: VideoProps) => {
             </CameraFrame>
           </Sequence>
         ))}
+        <AtmosphereLayer atmosphere={props.atmosphere} />
       </AbsoluteFill>
 
       <FilterLayer filter={props.filter} />

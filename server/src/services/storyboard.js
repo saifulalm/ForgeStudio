@@ -12,6 +12,25 @@ export const VIDEO_FILTERS = [
   'neon',
   'mono',
   'desert_dusk',
+  'arctic_frost',
+  'ember_fire',
+  'toxic_lab',
+  'vhs_tape',
+  'film_burn',
+  'anamorphic',
+  'moonlight',
+  'sepia_noir',
+  'candy_pop',
+  'night_neon',
+  'ink_wash',
+  'matrix_terminal',
+  'sunbleach',
+  'dream_haze',
+  'moody_teal',
+  'silence_bw',
+  'desert_storm',
+  'bioluminescence',
+  'vaporwave',
 ];
 
 export function normalizeFilter(value) {
@@ -19,11 +38,107 @@ export function normalizeFilter(value) {
   return VIDEO_FILTERS.includes(filter) ? filter : 'none';
 }
 
-export const SKIES = ['night_stars', 'maghrib_to_night', 'red_dawn', 'desert_dusk', 'wood_room', 'palace_hall', 'dark_forest'];
-export const ENVIRONMENTS = ['bamboo_forest', 'desert_dunes', 'sea_walls_split', 'palace_silhouette', 'wood_window', 'mist_layer', 'god_rays'];
-export const ACTORS = ['silhouette_prophet_staff', 'caravan', 'pharaoh_army', 'horror_shadow_tall', 'protagonist_flashlight', 'child_sitting', 'mother_praying', 'hudhud_bird', 'throne'];
-export const CAMERAS = ['slow_zoom_in', 'slow_zoom_out', 'pan_left', 'pan_right', 'pan_up', 'micro_shake', 'scare_shake', 'flash_teleport', 'water_ripple', 'lamp_flicker', 'fade_to_black'];
+export const SKIES = [
+  'night_stars',
+  'maghrib_to_night',
+  'red_dawn',
+  'desert_dusk',
+  'wood_room',
+  'palace_hall',
+  'dark_forest',
+  'arctic_tundra',
+  'volcano_rift',
+  'neon_city',
+  'underwater_deep',
+  'rain_street',
+  'temple_courtyard',
+  'cosmic_void',
+  'library_amber',
+];
+export const ENVIRONMENTS = [
+  'bamboo_forest',
+  'desert_dunes',
+  'sea_walls_split',
+  'palace_silhouette',
+  'wood_window',
+  'mist_layer',
+  'god_rays',
+  'glacier_crevasse',
+  'lava_rivers',
+  'neon_signs',
+  'coral_reef',
+  'puddle_reflections',
+  'torii_gates',
+  'nebula_clouds',
+  'floating_candles',
+];
+export const ACTORS = [
+  'silhouette_prophet_staff',
+  'caravan',
+  'pharaoh_army',
+  'horror_shadow_tall',
+  'protagonist_flashlight',
+  'child_sitting',
+  'mother_praying',
+  'hudhud_bird',
+  'throne',
+  'astronaut_suit',
+  'warrior_sword',
+  'diver_mask',
+  'scribe_kitab',
+  'kite_boy',
+  'crow_perched',
+  'lantern_bearer',
+  'samurai_armor',
+];
+export const CAMERAS = [
+  'slow_zoom_in',
+  'slow_zoom_out',
+  'pan_left',
+  'pan_right',
+  'pan_up',
+  'micro_shake',
+  'scare_shake',
+  'flash_teleport',
+  'water_ripple',
+  'lamp_flicker',
+  'fade_to_black',
+  'dolly_in',
+  'dolly_out',
+  'crane_up',
+  'crane_down',
+  'orbit_left',
+  'orbit_right',
+  'handheld',
+  'parallax_push',
+  'slow_push_rotate',
+  'zoom_punch',
+  'drift_slow',
+  'vertical_pan',
+  'ken_burns',
+  'static_hold',
+  'pulse_zoom',
+  'roll_tilt',
+  'whip_pan',
+];
 export const MOODS = ['tenang', 'tegang', 'horor', 'haru', 'epik', 'mistis', 'heroik'];
+
+export const ATMOSPHERES = [
+  'none',
+  'rain',
+  'snow',
+  'embers',
+  'dust_motes',
+  'fireflies',
+  'fog',
+  'sparkles',
+  'leaves',
+];
+
+export function normalizeAtmosphere(value) {
+  const atmosphere = String(value ?? '').trim();
+  return ATMOSPHERES.includes(atmosphere) ? atmosphere : 'none';
+}
 
 const KEYWORD_VISUALS = [
   { match: /hutan|pepohonan|bambu|rimba/i, sky: 'dark_forest', environment: 'bamboo_forest' },
@@ -35,6 +150,14 @@ const KEYWORD_VISUALS = [
   { match: /fajar|subuh|senja|maghrib|cahaya/i, sky: 'red_dawn', environment: 'god_rays' },
   { match: /kuda|unta|kafilah|pedagang|caravan/i, sky: 'desert_dusk', environment: 'desert_dunes' },
   { match: /tentara|pasukan|pharaoh|firaun|perang/i, sky: 'red_dawn', environment: 'desert_dunes' },
+  { match: /suhu|es|dingin|gletser|arktik|arctic/i, sky: 'arctic_tundra', environment: 'glacier_crevasse' },
+  { match: /gunung api|letusan|volkano|erupsi|panas/i, sky: 'volcano_rift', environment: 'lava_rivers' },
+  { match: /kota|gedung|neon|cyberpunk|malam kota/i, sky: 'neon_city', environment: 'neon_signs' },
+  { match: /laut dalam|karang|ikan|samudra|diving/i, sky: 'underwater_deep', environment: 'coral_reef' },
+  { match: /hujan|basah|aspal|trotoar|jalan/i, sky: 'rain_street', environment: 'puddle_reflections' },
+  { match: /kuil|temple|masjid|pagoda/i, sky: 'temple_courtyard', environment: 'torii_gates' },
+  { match: /langit|cosmos|planet|nebula|luar angkasa/i, sky: 'cosmic_void', environment: 'nebula_clouds' },
+  { match: /perpustakaan|buku|kitab|pustaka/i, sky: 'library_amber', environment: 'floating_candles' },
 ];
 
 const ACTOR_RULES = [
@@ -47,6 +170,14 @@ const ACTOR_RULES = [
   { words: ['ibu', 'doa', 'berdoa', 'sholat'], actor: 'mother_praying' },
   { words: ['burung', 'hudhud', 'terbang'], actor: 'hudhud_bird' },
   { words: ['singgasana', 'tahta', 'raja'], actor: 'throne' },
+  { words: ['astronot', 'ruang angkasa', 'helm', 'satelit'], actor: 'astronaut_suit' },
+  { words: ['pedang', 'prajurit', 'pahlawan', 'kombat'], actor: 'warrior_sword' },
+  { words: ['penyelam', 'selam', 'karang'], actor: 'diver_mask' },
+  { words: ['pandai', 'kitab', 'tulis', 'scribe'], actor: 'scribe_kitab' },
+  { words: ['layang', 'kite', 'layangan'], actor: 'kite_boy' },
+  { words: ['gagak', 'burung hitam', 'elang'], actor: 'crow_perched' },
+  { words: ['lentera', 'obor', 'senter', 'sulam'], actor: 'lantern_bearer' },
+  { words: ['samurai', 'katana', 'shogun'], actor: 'samurai_armor' },
 ];
 
 function escapeRegExp(value) {

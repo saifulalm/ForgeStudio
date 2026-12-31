@@ -191,6 +191,12 @@ const projectColumns = db.prepare('PRAGMA table_info(projects)').all().map((colu
 if (!projectColumns.includes('filter')) {
   db.exec("ALTER TABLE projects ADD COLUMN filter TEXT NOT NULL DEFAULT 'none'");
 }
+if (!projectColumns.includes('look')) {
+  db.exec("ALTER TABLE projects ADD COLUMN look TEXT NOT NULL DEFAULT 'none'");
+}
+if (!projectColumns.includes('atmosphere')) {
+  db.exec("ALTER TABLE projects ADD COLUMN atmosphere TEXT NOT NULL DEFAULT 'none'");
+}
 
 const brandColumns = db.prepare('PRAGMA table_info(brand_presets)').all().map((column) => column.name);
 if (!brandColumns.includes('is_default')) {
@@ -410,6 +416,8 @@ export function mapProject(row, { includeOwner = false } = {}) {
     sourceScript: row.source_script,
     duration: row.duration,
     filter: row.filter ?? 'none',
+    look: row.look ?? 'none',
+    atmosphere: row.atmosphere ?? 'none',
     brandPresetId: row.brand_preset_id,
     status: row.status,
     storyboard,

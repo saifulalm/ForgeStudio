@@ -39,6 +39,8 @@ import { statusMeta, DURATION_MIN, DURATION_MAX, DURATION_PRESETS, filterLabel, 
 import SceneEditor from '../components/SceneEditor.jsx';
 import StoryboardGrid from '../components/StoryboardGrid.jsx';
 import FilterPicker from '../components/FilterPicker.jsx';
+import LookPicker, { lookById } from '../components/LookPicker.jsx';
+import AtmospherePicker from '../components/AtmospherePicker.jsx';
 import PublishDialog from '../components/PublishDialog.jsx';
 
 export default function ProjectPage() {
@@ -50,6 +52,8 @@ export default function ProjectPage() {
   const [title, setTitle] = useState('');
   const [duration, setDuration] = useState(60);
   const [filter, setFilter] = useState('none');
+  const [look, setLook] = useState('none');
+  const [atmosphere, setAtmosphere] = useState('none');
   const [brandPresetId, setBrandPresetId] = useState('');
   const [vttText, setVttText] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -79,6 +83,8 @@ export default function ProjectPage() {
       setTitle(payload.project.title);
       setDuration(payload.project.duration);
       setFilter(payload.project.filter ?? 'none');
+      setLook(payload.project.look ?? 'none');
+      setAtmosphere(payload.project.atmosphere ?? 'none');
       setBrandPresetId(payload.project.brandPresetId ?? '');
       setVttText(payload.vttText ?? null);
       loadVisualPreview();
@@ -128,15 +134,24 @@ export default function ProjectPage() {
     [scenes],
   );
 
-  const videoProps = useMemo(() => ({
-    storyboard: { ...(storyboard ?? { scenes: [] }), scenes },
-    brandPreset: preset,
-    audioUrl: project?.audioUrl ?? null,
-    vttText,
-    bgmUrl: project?.bgmUrl ?? null,
-    bgmVolume: 0.15,
-    fadeOut: 2,
-  }), [storyboard, scenes, preset, project?.audioUrl, project?.bgmUrl, vttText]);
+  const videoProps = useMemo(() => {
+    const pickedLook = lookById(look);
+    // Pratinjau harus mencerminkan hasil render: look menimpa kamera & filter.
+    const previewScenes = pickedLook.camera
+      ? scenes.map((scene) => ({ ...scene, camera: pickedLook.camera }))
+      : scenes;
+    return {
+      storyboard: { ...(storyboard ?? { scenes: [] }), scenes: previewScenes },
+      brandPreset: preset,
+      audioUrl: project?.audioUrl ?? null,
+      vttText,
+      bgmUrl: project?.bgmUrl ?? null,
+      bgmVolume: 0.15,
+      fadeOut: 2,
+      filter: pickedLook.filter ?? filter,
+      atmosphere,
+    };
+  }, [storyboard, scenes, preset, project?.audioUrl, project?.bgmUrl, vttText, look, filter, atmosphere]);
 
   const durationInFrames = Math.max(1, Math.round((totalSeconds || 1) * fps));
 
@@ -208,6 +223,8 @@ export default function ProjectPage() {
         title,
         duration: clampDuration(duration),
         filter,
+        look,
+        atmosphere,
         brandPresetId,
         storyboard: storyboard ? { ...storyboard, scenes } : undefined,
       };
@@ -329,6 +346,28 @@ export default function ProjectPage() {
               </FormControl>
             </Stack>
             <Box mt={2}>
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                <AtmospherePicker
+                  value={atmosphere}
+                  onChange={setAtmosphere}
+                  hint="Partikel atmosfer ditambahkan di atas scene dan ikut tersimpan ke render."
+                />
+              </Paper>
+            </Box>
+            <Box mt={2}>
+              <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2 }}>
+                <LookPicker
+                  value={look}
+                  onChange={(next) => {
+                    setLook(next);
+                    const picked = lookById(next);
+                    if (picked.filter) setFilter(picked.filter);
+                  }}
+                  hint="Gaya visual mengatur filter dan kamera sekaligus khusus saat render. Filter per scene tetap bisa dipakai manual."
+                />
+              </Paper>
+            </Box>
+            <Box mt={2}>
               <Typography variant="overline" color="text.secondary" display="block">
                 Filter visual
               </Typography>
@@ -434,7 +473,8 @@ export default function ProjectPage() {
               </Stack>
               <StoryboardGrid scenes={visualPreview?.scenes ?? scenes} brandPreset={visualPreview ? visualPreview.preset : preset} filter={filter} />
               <Typography variant="caption" color="text.secondary" display="block" mt={1}>
-                Filter aktif: {filterLabel(filter)} · simpan proyek untuk menerapkan ke render
+                Filter aktif: {filterLabel(filter)}
+                {look !== 'none' ? ` · Gaya: ${lookById(look).label}` : ''} · simpan proyek untuk menerapkan ke render
               </Typography>
             </Box>
           ) : null}

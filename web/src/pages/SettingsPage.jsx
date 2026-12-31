@@ -73,7 +73,7 @@ const MODEL_OPTIONS = {
     'claude-3-5-sonnet-latest',
     'claude-3-5-haiku-latest',
   ],
-  openai: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'o3', 'o4-mini'],
+  openai: ['gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'o3', 'o3-pro', 'o3-mini', 'o4-mini'],
 };
 
 const MODEL_LABELS = {
