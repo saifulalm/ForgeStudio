@@ -5,6 +5,9 @@ __pycache__/
 *.pyc
 .env
 .env.local
+# Semua varian .env diabaikan, kecuali .env.example yang sengaja di-commit.
+.env.*
+!.env.example
 workspace/storyforge.db
 workspace/storyforge.db-*
 workspace/projects/

@@ -105,6 +105,25 @@ export const cookieOptions = {
   path: '/',
 };
 
+/**
+ * Opsi cookie sesi untuk request tertentu.
+ *
+ * Atribut `secure` ditentukan dari skema yang benar-benar dipakai klien:
+ * di produksi app berada di belakang proxy nginx yang menyertakan
+ * `X-Forwarded-Proto`. Tanpa ini cookie sesi bisa terkirim lewat HTTP
+ * dan login di domain tanpa TLS akan gagal total.
+ */
+export function cookieOptionsFor(req) {
+  const forwarded = String(req?.headers?.['x-forwarded-proto'] ?? '').split(',')[0].trim();
+  const scheme = forwarded || req?.secure || req?.protocol;
+  const isHttps = scheme === 'https';
+  const force = process.env.COOKIE_SECURE === 'true' || process.env.FORCE_HTTPS_COOKIE === 'true';
+  return {
+    ...cookieOptions,
+    secure: isHttps || force,
+  };
+}
+
 export function createUser({ email, name, password, role = 'user' }) {
   const normalized = String(email).trim().toLowerCase();
   if (!normalized.includes('@')) throw new Error('Email tidak valid.');

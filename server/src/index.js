@@ -1,3 +1,6 @@
+// Import pertama: memuat .env sebelum modul lain dievaluasi, karena
+// services/ai.js membaca process.env (OPENAI_API_KEY dll.) pada waktu impor.
+import './env.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -17,13 +20,26 @@ import socialRoutes from './routes/social.js';
 const PORT = Number(process.env.PORT || 3005);
 const app = express();
 const server = http.createServer(app);
+
+// Origin yang diizinkan. Default hanya localhost (dev), production memakai
+// env CORS_ORIGINS (domain sendiri) sehingga API tidak menolak Origin
+// dari domain publik. Absentya env -> hanya localhost, tetap aman.
+const allowedOrigins = (process.env.CORS_ORIGINS ?? '')
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean);
+const devOrigins = ['http://localhost:3006', 'http://127.0.0.1:3006'];
+const corsOrigins = allowedOrigins.length > 0 ? allowedOrigins : devOrigins;
+
 const io = new Server(server, {
-  cors: { origin: ['http://localhost:3006', 'http://127.0.0.1:3006'], credentials: true },
+  cors: { origin: corsOrigins, credentials: true },
 });
 
 app.locals.io = io;
 app.disable('x-powered-by');
-app.use(cors({ origin: ['http://localhost:3006', 'http://127.0.0.1:3006'], credentials: true }));
+// Di belakang proxy nginx: trusts X-Forwarded-Proto/For untuk req.secure & req.ip.
+app.set('trust proxy', true);
+app.use(cors({ origin: corsOrigins, credentials: true }));
 app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser());
 app.use(attachUser);

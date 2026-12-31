@@ -1,7 +1,7 @@
 import express from 'express';
 import {
   SESSION_COOKIE,
-  cookieOptions,
+  cookieOptionsFor,
   createSession,
   createUser,
   destroySession,
@@ -49,7 +49,7 @@ router.post('/login', (req, res) => {
 
   q.run('UPDATE users SET last_login_at = ? WHERE id = ?', nowIso(), row.id);
   const { token } = createSession(row.id, req.headers['user-agent']);
-  res.cookie(SESSION_COOKIE, token, cookieOptions);
+  res.cookie(SESSION_COOKIE, token, cookieOptionsFor(req));
   req.user = publicUser({ ...row, last_login_at: nowIso() });
   audit(req, 'auth.login', row.email);
   res.json({ user: req.user });
@@ -81,7 +81,7 @@ router.post('/register', (req, res) => {
 
     const user = createUser({ email, name, password, role: 'user' });
     const { token } = createSession(user.id, req.headers['user-agent']);
-    res.cookie(SESSION_COOKIE, token, cookieOptions);
+    res.cookie(SESSION_COOKIE, token, cookieOptionsFor(req));
     req.user = user;
     audit(req, 'auth.register', user.email);
     return res.status(201).json({ user });
