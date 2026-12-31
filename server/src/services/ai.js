@@ -599,14 +599,18 @@ PENTING: balas HANYA satu objek JSON valid. Tanpa markdown, tanpa penjelasan. Gu
   const ladder = modelFallbackLadder(config.provider, config.model, availableModels);
 
   let lastError = null;
-  let attempt = 0;
   for (const model of ladder) {
-    for (let retry = 1; retry <= 3; retry += 1) {
-      attempt += 1;
+    let modelFailed = false;
+    for (let retry = 1; retry <= 3 && !modelFailed; retry += 1) {
+      // Prompt ketat dipakai setelah percobaan pertama model ini gagal, dan
+      // tetap dipakai untuk model berikutnya (percobaan sebelumnya sudah gagal).
+      const attemptPrompt = retry === 1 && !lastError ? prompt : strictPrompt;
       const attemptConfig = { ...config, model };
       try {
-        const raw = await requestStoryboard(attemptConfig, attempt === 1 ? prompt : strictPrompt);
-        if (attempt < 3 && hasNonLatinScript(JSON.stringify(raw))) {
+        const raw = await requestStoryboard(attemptConfig, attemptPrompt);
+        // Aksara non-Latin selalu dianggap kegagalan: model perlu diminta
+        // menulis ulang dalam Bahasa Indonesia, bukan diterimaDiam-diam.
+        if (hasNonLatinScript(JSON.stringify(raw))) {
           throw new Error('Respons memakai aksara non-Latin (Mandarin/Jepang/Korea). Ulangi dalam Bahasa Indonesia.');
         }
         const storyboard = normalizeStoryboard(sanitizeStoryboardLanguage(raw), {
@@ -628,9 +632,17 @@ PENTING: balas HANYA satu objek JSON valid. Tanpa markdown, tanpa penjelasan. Gu
         }
         // Error fatal model (tidak dikenal / tidak tersedia) -> langsung model lain.
         if (/model_not_found|does not exist|unknown model|not found in|invalid model/i.test(message)) {
+          modelFailed = true;
+          break;
+        }
+        // Narasi kosong / scene kurang: model ini tidak bisa mengikuti skema,
+        // pindah ke model berikutnya lebih cepat daripada mengulang.
+        if (/tidak memiliki narasi|scene, cerita belum utuh/i.test(message)) {
+          modelFailed = true;
           break;
         }
         if (/kehabisan token|terpotong/.test(message) && retry >= 2) {
+          modelFailed = true;
           break;
         }
       }

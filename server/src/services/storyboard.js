@@ -210,6 +210,31 @@ const FOREIGN_MARKERS = new Set([
   'that', 'into', 'onto', 'over', 'under', 'dormir', 'sleep', 'walked', 'walking',
 ]);
 
+// Kata label yang menandai fragmen penomoran, bukan narasi:
+// "Scene 2", "Bagian 3", "Shot 1" dan sejenisnya.
+const LABEL_WORDS = new Set([
+  'scene', 'scenes', 'adegan', 'bagian', 'shot', 'frame', 'part', 'panel',
+  'clip', 'video', 'gambar', 'no', 'nomor', 'opening', 'ending',
+]);
+
+// Kata keadaan/aksi yang sah berdiri sendiri sebagai narasi pendek:
+// "Diam", "Gelap", "Sunyi", "Tersenyum" dan sejenisnya.
+const SHORT_PHRASE_ALLOW = new Set([
+  'diam', 'sunyi', 'gelap', 'terang', 'bisu', 'hening', 'senyum', 'tertawa',
+  'tersenyum', 'terhenti', 'berhenti', 'terbelah', 'terjatuh', 'bangkit',
+  'terangkat', 'membuka', 'menutup', 'berbisik', 'berseru', 'mendengar',
+  'melihat', 'merasakan', 'datang', 'pergi', 'berdiri', 'berlari', 'jatuh',
+  'melongo', 'redup', 'pekat', 'jernih', 'terbuka', 'tertutup', 'bergetar',
+  'membeku',
+]);
+
+// Kata ganti/pronomina yang berdiri sendiri tidak membentuk adegan:
+// "Dia.", "Ini.", "Itu." tidak bisa berdiri sebagai narasi utuh.
+const SUBJECT_ONLY = new Set([
+  'dia', 'ia', 'ini', 'itu', 'kami', 'kita', 'saya', 'aku', 'mereka',
+  'anda', 'kamu', 'engkau', 'kalian', 'seorang', 'seseorang',
+]);
+
 function tokenize(text) {
   return String(text ?? '')
     .toLowerCase()
@@ -222,11 +247,37 @@ const DANGLING_TOKENS = new Set(['me', 'mem', 'men', 'meng', 'di', 'ke', 'ber', 
 
 function isGarbageSentence(tokens) {
   if (tokens.length === 0) return true;
+  // Label penomoran ("Scene 2", "Bagian 3") bukan narasi. Dicek lebih dulu
+  // karena "Scene 2" juga mengandung kata yang stressful dalam daftar marker.
+  if (tokens.some((token) => LABEL_WORDS.has(token))) return true;
+  // Kata ganti yang berdiri sendiri ("Dia.") bukan adegan, walau "dia"
+  // ada di daftar marker Indonesia.
+  if (tokens.length === 1 && SUBJECT_ONLY.has(tokens[0])) return true;
   if (tokens.some((token) => INDONESIAN_MARKERS.has(token))) return false;
   const foreign = tokens.filter((token) => FOREIGN_MARKERS.has(token)).length;
   if (foreign >= 2) return true;
   if (foreign >= 1 && tokens.length < 4) return true;
-  return tokens.length <= 2;
+  // Kalimat pendek 1-2 token umumnya bukan narasi ("Scene 3", "Gelap.").
+  // Tapi frasa Indonesia yang sah tetap dipertahankan, mis. "Pintu terbuka."
+  // yang hanya 2 token tapi jelas berupa kalimat.
+  if (tokens.length <= 2) return !isShortNarrationPhrase(tokens);
+  return false;
+}
+
+// Frasa 1-2 token yang tetap bermakna sebagai narasi:
+// "Diam", "Gelap", "Pintu terbuka", "Dia tersenyum".
+function isShortNarrationPhrase(tokens) {
+  if (tokens.length === 1) {
+    if (SUBJECT_ONLY.has(tokens[0])) return false;
+    return SHORT_PHRASE_ALLOW.has(tokens[0]);
+  }
+  const [first, second] = tokens;
+  // "Pintu terbuka" / "Sunyi malam" -> kata kedua adalah keadaan/aksi.
+  if (SHORT_PHRASE_ALLOW.has(second)) return true;
+  // "Dia tersenyum" -> kata pertama subjek, kata kedua keadaan/aksi.
+  if (SHORT_PHRASE_ALLOW.has(first)) return true;
+  // Kata kerja pasif/umum yang diakhiri -nya, mis. "terbuka", "terbelah".
+  return /(?:nya|lah|kah)$/.test(second);
 }
 
 function tidySentence(value) {
