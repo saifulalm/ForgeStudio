@@ -1,0 +1,11 @@
+# Sintesis suara TTS (edge-tts) untuk ForgeStudio.
+#
+# Pasang di virtualenv khusus agar tidak bentrok dengan python sistem:
+#   python3 -m venv .venv-tts
+#   .venv-tts/bin/python -m pip install -r requirements-tts.txt
+#   export TTS_PYTHON_PATH="$PWD/.venv-tts/bin/python"
+#
+# Server juga mencari otomatis (python3 -> python) bila TTS_PYTHON_PATH
+# tidak diisi, tapi hanya interpreter yang benar-benar bisa mengimpor
+# edge_tts yang akan dipakai.
+edge-tts>=7.0.0

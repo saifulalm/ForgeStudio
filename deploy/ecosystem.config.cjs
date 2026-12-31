@@ -22,6 +22,9 @@ module.exports = {
         // REMOTION_BROWSER: '/usr/bin/chromium',
         // Set 'true' bila app diakses lewat HTTPS dan ingin memaksa cookie secure.
         COOKIE_SECURE: 'false',
+        // Interpreter Python untuk TTS (edge-tts). Jalankan scripts/setup-tts.sh
+        // lebih dulu untuk membuat virtualenv ini.
+        // TTS_PYTHON_PATH: '/var/www/ForgeStudio/.venv-tts/bin/python',
       },
       time: true,
       max_memory_restart: '1G',

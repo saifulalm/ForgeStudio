@@ -32,8 +32,15 @@ export function runProcess(command, args, { timeoutMs = 15 * 60 * 1000, cwd } = 
  * Di banyak server Linux hanya ada `python3`, sedangkan `python` tidak ada
  * sama sekali sehingga spawn gagal dengan ENOENT. Selain env
  * TTS_PYTHON_PATH / setting `pythonPath`, mencoba kandidat secara berurutan.
+ *
+ * Yang diperiksa bukan hanya "bisa dijalankan", tapi juga bisa mengimpor
+ * modul TTS (`edge_tts`). Tanpa ini resolver bisa memilih /usr/bin/python3
+ * yang sistemnya ada tapi tidak punya edge_tts, sehingga TTS gagal dengan
+ * "ModuleNotFoundError: No module named 'edge_tts'".
  */
 let pythonCache = null;
+
+const TTS_PROBE = 'import sys; import edge_tts; sys.exit(0)';
 
 export function resolvePython(configured) {
   if (pythonCache) return pythonCache;
@@ -54,7 +61,7 @@ export function resolvePython(configured) {
     seen.add(candidate);
     try {
       // spawnSync: ENOENT muncul sebagai probe.error, bukan exception.
-      const probe = spawnSync(candidate, ['-c', 'import sys; sys.exit(0)'], { stdio: 'ignore', timeout: 10000 });
+      const probe = spawnSync(candidate, ['-c', TTS_PROBE], { stdio: 'ignore', timeout: 15000 });
       if (!probe.error && probe.status === 0) {
         pythonCache = candidate;
         console.log(`[tts] memakai python: ${candidate}`);
@@ -75,6 +82,16 @@ export function assertPythonAvailable(configured) {
     throw new Error(
       `Gagal menjalankan ${python}: ${probe.error.message}. `
       + 'Pastikan Python terpasang di server (python3) atau set TTS_PYTHON_PATH di .env.',
+    );
+  }
+  // Interpreter jalan, tapi mungkin tidak punya edge_tts. Beri petunjuk yang
+  // bisa langsung dikerjakan, bukan "No module named" yang membingungkan.
+  const modProbe = spawnSync(python, ['-c', 'import edge_tts'], { stdio: 'ignore', timeout: 10000 });
+  if (modProbe.status !== 0) {
+    throw new Error(
+      `Python di ${python} tidak punya paket edge_tts. `
+      + `Pasang dengan: ${python} -m pip install edge-tts `
+      + 'atau set TTS_PYTHON_PATH ke interpreter yang sudah punya edge_tts.',
     );
   }
   return python;
