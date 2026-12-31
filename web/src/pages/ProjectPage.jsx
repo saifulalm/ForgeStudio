@@ -35,6 +35,7 @@ import { DynamicStoryVideo } from '@storyforge/remotion/DynamicStoryVideo';
 import { useNavigate, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { api, errorMessage, formatDate } from '../api.js';
+import { withBase } from '../basePath.js';
 import { statusMeta, DURATION_MIN, DURATION_MAX, DURATION_PRESETS, filterLabel, clampDuration, formatSeconds } from '../constants.js';
 import SceneEditor from '../components/SceneEditor.jsx';
 import StoryboardGrid from '../components/StoryboardGrid.jsx';
@@ -105,7 +106,7 @@ export default function ProjectPage() {
   }, [load]);
 
   useEffect(() => {
-    const socket = io({ withCredentials: true });
+    const socket = io(withBase('/socket.io'), { withCredentials: true });
     socket.on('render:progress', (payload) => {
       if (payload.projectId !== id) return;
       setProgress(payload);
@@ -541,7 +542,7 @@ export default function ProjectPage() {
                 <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
                   Narasi audio
                 </Typography>
-                <audio controls src={project.audioUrl} style={{ width: '100%' }} />
+                <audio controls src={withBase(project.audioUrl)} style={{ width: '100%' }} />
               </Box>
             ) : null}
 
@@ -550,14 +551,14 @@ export default function ProjectPage() {
                 <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
                   Hasil render
                 </Typography>
-                <video controls src={project.outputUrl} style={{ width: '100%', borderRadius: 12, maxHeight: 280 }} />
+                <video controls src={withBase(project.outputUrl)} style={{ width: '100%', borderRadius: 12, maxHeight: 280 }} />
                 <Button
                   fullWidth
                   sx={{ mt: 1 }}
                   variant="outlined"
                   startIcon={<DownloadIcon />}
                   component="a"
-                  href={`/api/projects/${project.id}/download`}
+                  href={withBase(`/api/projects/${project.id}/download`)}
                 >
                   Unduh MP4
                 </Button>

@@ -36,6 +36,7 @@ import UploadIcon from '@mui/icons-material/Upload';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SaveIcon from '@mui/icons-material/Save';
 import { api, errorMessage } from '../api.js';
+import { withBase } from '../basePath.js';
 import { useAuth } from '../AuthContext.jsx';
 import PreferencesForm from '../components/PreferencesForm.jsx';
 import { VOICES } from '../constants.js';
@@ -374,7 +375,7 @@ export default function SettingsPage() {
     setBusy('tts-test');
     try {
       const { data } = await api.post('/settings/tts/preview');
-      setPreviewAudio(`${data.audioUrl}?t=${Date.now()}`);
+      setPreviewAudio(`${withBase(data.audioUrl)}?t=${Date.now()}`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

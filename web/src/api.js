@@ -1,7 +1,8 @@
 import axios from 'axios';
+import { basePath } from './basePath.js';
 
 export const api = axios.create({
-  baseURL: '/api',
+  baseURL: `${basePath}/api`,
   withCredentials: true,
   timeout: 120000,
 });
