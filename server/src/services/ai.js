@@ -11,6 +11,7 @@ const ANTHROPIC_DEFAULTS = {
 
 export const MODEL_CATALOG = {
   anthropic: [
+    'auto',
     'claude-fable-5-2',
     'claude-sonnet-5-5',
     'claude-opus-5-5',
@@ -24,6 +25,7 @@ export const MODEL_CATALOG = {
     'claude-3-5-haiku-latest',
   ],
   openai: [
+    'auto',
     'gpt-5',
     'gpt-5-mini',
     'gpt-5-nano',
@@ -46,6 +48,92 @@ export const REASONING_MODEL_PATTERN = /^(o\d|gpt-5)/i;
 
 export const REASONING_EFFORTS = ['low', 'medium', 'high'];
 
+/**
+ * Urutan model dari yang paling kuat ke paling ringan untuk masing-masing
+ * provider. Dipakai untuk memilih model terbaik secara otomatis saat
+ * pengguna memilih mode "Otomatis (terbaik)".
+ *
+ * Peringkat mempertimbangkan: kualitas narasi/cerita (kelengkapan adegan,
+ * konsistensi antar scene), kedalaman penalaran, dan kemampuan mengikuti
+ * skema JSON secara ketat.
+ */
+export const MODEL_QUALITY_TIER = {
+  anthropic: [
+    'claude-opus-5-5',
+    'claude-opus-4-5',
+    'claude-fable-5-2',
+    'claude-opus-4-1',
+    'claude-sonnet-5-5',
+    'claude-sonnet-4-5',
+    'claude-sonnet-4-20250514',
+    'claude-3-7-sonnet-latest',
+    'claude-3-5-sonnet-latest',
+    'claude-haiku-4-5',
+    'claude-3-5-haiku-latest',
+  ],
+  openai: [
+    'gpt-5',
+    'o3-pro',
+    'o3',
+    'gpt-4.1',
+    'o4-mini',
+    'gpt-5-mini',
+    'gpt-4.1-mini',
+    'gpt-4o',
+    'gpt-4o-mini',
+    'o3-mini',
+    'gpt-5-nano',
+  ],
+};
+
+/** Model yang dianggap paling kuat untuk storytelling sinematik. */
+export const BEST_MODELS = {
+  anthropic: 'claude-opus-5-5',
+  openai: 'gpt-5',
+};
+
+/**
+ * Pilih model terbaik untuk provider tertentu.
+ *
+ * Urutan prioritas:
+ *  1. Model yang dikonfigurasi user (kalau ada) -> dipakai apa adanya.
+ *  2. Model terkuat yang benar-benar tersedia di endpoint remote.
+ *  3. Model terkuat dari katalog bawaan.
+ *
+ * @param {string} provider
+ * @param {string} configured model dari settings user
+ * @param {string[]} available model yang dikembalikan endpoint remote
+ * @returns {string}
+ */
+export function pickBestModel(provider, configured, available = []) {
+  const tier = MODEL_QUALITY_TIER[provider] ?? [];
+  if (configured && configured !== 'auto') return configured;
+  const remote = new Set(available);
+  for (const model of tier) {
+    if (remote.size === 0 || remote.has(model)) return model;
+  }
+  return tier[0] ?? BEST_MODELS[provider] ?? configured ?? 'gpt-4o-mini';
+}
+
+/**
+ * Daftar model cadangan: bila model utama gagal (rate limit, error gateway,
+ * atau model tidak dikenal), coba model berikutnya yang lebih ringan.
+ *
+ * @returns {string[]}
+ */
+export function modelFallbackLadder(provider, configured, available = []) {
+  const tier = MODEL_QUALITY_TIER[provider] ?? [];
+  const ordered = [];
+  const primary = pickBestModel(provider, configured, available);
+  if (primary) ordered.push(primary);
+  const remote = new Set(available);
+  for (const model of tier) {
+    if (ordered.includes(model)) continue;
+    if (remote.size === 0 || remote.has(model)) ordered.push(model);
+  }
+  return ordered.slice(0, 4);
+}
+
 export function clampThinkingBudget(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return 4000;
@@ -65,9 +153,13 @@ export function aiConfig(userId) {
   const apiKey = isAnthropic
     ? (personal?.apiKey || process.env.ANTHROPIC_AUTH_TOKEN || anthropicGlobal.apiKey || '')
     : (personal?.apiKey || process.env.OPENAI_API_KEY || stored.apiKey || '');
-  const model = isAnthropic
+  // Model 'auto' berarti: pakai model terkuat untuk provider ini.
+  const rawModel = isAnthropic
     ? (personal?.model || anthropicGlobal.model || ANTHROPIC_DEFAULTS.model)
     : (process.env.OPENAI_MODEL || personal?.model || stored.model || 'gpt-4o-mini');
+  const model = rawModel === 'auto'
+    ? pickBestModel(provider, null, [])
+    : rawModel;
   const globalThinking = stored.thinking ?? {};
   const thinkingEnabled = personal?.thinkingEnabled ?? Boolean(globalThinking.enabled);
   const thinkingBudget = clampThinkingBudget(
@@ -332,6 +424,19 @@ function buildPrompt({ mode, topic, script, duration, preset, narrations }) {
     'highlightKeywords: maksimal 4 frasa penting yang benar-benar muncul di narration',
     'Environment dan aktor harus berlanjut antar scene supaya cerita terasa satu kesatuan.',
   ];
+
+  // Panduan sinematik: tanpa ini model cenderung memilih visual acak yang
+  // tidak menyambung antar scene sehingga hasil render terasa generik.
+  const cinematicRules = [
+    'PANDUAN SINEKTIK (WAJIB DIPATUHI):',
+    'Kontinuitas visual: bila scene berada di lokasi sama, gunakan background dan environment yang sama persis. Scene berikutnya boleh berganti lokasi, tapi gunakan environment yang cocok dengan mood adegan itu.',
+    'Gerak kamera: gunakan slow_zoom_in, pan_left, pan_right, dolly_in, crane_up, handheld, atau ken_burns untuk adegan tenang; pakai micro_shake, scare_shake, whip_pan, zoom_punch, atau flash_teleport HANYA saat adegan tegang atau momen pengungkapan.',
+    'Pencahayaan dan waktu: pilih background yang sesuai mood (bintang/malam untuk horor dan mistis, red_dawn atau maghrib_to_night untuk haru, arctic_tundra atau desert_dusk untuk epik).',
+    'Aktor: pilih maksimal 2 aktor per scene dan pastikan konsisten (tokoh utama muncul lagi di scene berikutnya).',
+    'Mood harus mengikuti alur cerita: mulai tenang, naikkan ketegangan di tengah, klimaks di scene 4-5, lalu rehat di penutup.',
+    'Visual yang dipilih harus sesuai isi adegan, bukan sekadar hiasan.',
+    'Setiap scene harus punya satu ide visual yang jelas dan bisa digambar, bukan deskripsi abstrak.',
+  ];
   const brand = preset
     ? `Brand: ${preset.name}. Subjudul: ${preset.subtitleTemplate}. ${
       /pahlawan|islam|nabi/i.test(preset.name)
@@ -362,6 +467,7 @@ function buildPrompt({ mode, topic, script, duration, preset, narrations }) {
       'Pilih visual (background, environment, actors, camera, mood) yang melanjutkan suasana antar scene.',
       'Balas JSON: {"title": string, "summary": string, "scenes": [{"narration": string, "mood": string, "background": string, "environment": string, "actors": string[], "camera": string, "highlightKeywords": string[], "duration": number}]}',
       ...visualRules,
+      ...cinematicRules,
       'NARASI:',
       ...narrations.map((text, index) => `SCENE ${index + 1}: ${text}`),
     ].join('\n');
@@ -375,6 +481,7 @@ function buildPrompt({ mode, topic, script, duration, preset, narrations }) {
     ...storyRules,
     'Balas JSON: {"title": string, "summary": string, "scenes": [{"narration": string, "mood": string, "background": string, "environment": string, "actors": string[], "camera": string, "highlightKeywords": string[], "duration": number}]}',
     ...visualRules,
+    ...cinematicRules,
   ].join('\n');
 }
 
@@ -479,28 +586,53 @@ export async function generateStoryboard({ mode, topic, script, duration, preset
   const strictPrompt = `${prompt}
 
 PENTING: balas HANYA satu objek JSON valid. Tanpa markdown, tanpa penjelasan. Gunakan tanda kutip ganda dan escape newline sebagai \\n di dalam string. Semua teks WAJIB Bahasa Indonesia; jangan memakai aksara Mandarin, Jepang, atau Korea.`;
+
+  // Model cadangan: bila model utama gagal (model tidak dikenal di gateway,
+  // rate limit, atau error sementara), coba model berikutnya yang lebih ringan
+  // alih-alih langsung menyerah.
+  let availableModels = [];
+  try {
+    availableModels = (await listAiModels(userId)).models ?? [];
+  } catch {
+    // Daftar model tidak bisa diambil (gateway tanpa /models) -> pakai katalog.
+  }
+  const ladder = modelFallbackLadder(config.provider, config.model, availableModels);
+
   let lastError = null;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    try {
-      const raw = await requestStoryboard(config, attempt === 1 ? prompt : strictPrompt);
-      if (attempt < 3 && hasNonLatinScript(JSON.stringify(raw))) {
-        throw new Error('Respons memakai aksara non-Latin (Mandarin/Jepang/Korea). Ulangi dalam Bahasa Indonesia.');
-      }
-      const storyboard = normalizeStoryboard(sanitizeStoryboardLanguage(raw), {
-        preset,
-        targetDuration: duration,
-        lockedNarrations: narrations,
-      });
-      if (!storyboard.title) storyboard.title = topic ? String(topic).trim().slice(0, 90) : 'Storyboard tanpa judul';
-      if (mode === 'topic' && storyboard.scenes.length < 4) {
-        throw new Error(`Model hanya menghasilkan ${storyboard.scenes.length} scene, cerita belum utuh. Ganti model di Settings > AI (mis. claude-sonnet-4-5).`);
-      }
-      return { storyboard, source: 'ai' };
-    } catch (error) {
-      lastError = error;
-      if (attempt === 1) config = { ...config, maxTokens: 16000 };
-      if (/kehabisan token|terpotong/.test(String(error?.message)) && attempt === 2) {
-        break;
+  let attempt = 0;
+  for (const model of ladder) {
+    for (let retry = 1; retry <= 3; retry += 1) {
+      attempt += 1;
+      const attemptConfig = { ...config, model };
+      try {
+        const raw = await requestStoryboard(attemptConfig, attempt === 1 ? prompt : strictPrompt);
+        if (attempt < 3 && hasNonLatinScript(JSON.stringify(raw))) {
+          throw new Error('Respons memakai aksara non-Latin (Mandarin/Jepang/Korea). Ulangi dalam Bahasa Indonesia.');
+        }
+        const storyboard = normalizeStoryboard(sanitizeStoryboardLanguage(raw), {
+          preset,
+          targetDuration: duration,
+          lockedNarrations: narrations,
+        });
+        if (!storyboard.title) storyboard.title = topic ? String(topic).trim().slice(0, 90) : 'Storyboard tanpa judul';
+        if (mode === 'topic' && storyboard.scenes.length < 4) {
+          throw new Error(`Model hanya menghasilkan ${storyboard.scenes.length} scene, cerita belum utuh. Ganti model di Settings > AI (mis. claude-sonnet-4-5).`);
+        }
+        return { storyboard, source: 'ai', model };
+      } catch (error) {
+        lastError = error;
+        const message = String(error?.message ?? '');
+        // Token habis: naikkan limit sekali lalu coba model berikutnya.
+        if (retry === 1 && /kehabisan token|terpotong|max_tokens|length/i.test(message)) {
+          config = { ...config, maxTokens: 16000 };
+        }
+        // Error fatal model (tidak dikenal / tidak tersedia) -> langsung model lain.
+        if (/model_not_found|does not exist|unknown model|not found in|invalid model/i.test(message)) {
+          break;
+        }
+        if (/kehabisan token|terpotong/.test(message) && retry >= 2) {
+          break;
+        }
       }
     }
   }

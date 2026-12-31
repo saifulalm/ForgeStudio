@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECTS_DIR, SCRIPTS_DIR, getSetting } from '../db.js';
@@ -24,6 +24,60 @@ export function runProcess(command, args, { timeoutMs = 15 * 60 * 1000, cwd } = 
       resolve({ code, stdout, stderr });
     });
   });
+}
+
+/**
+ * Cari interpreter Python yang bisa dipakai.
+ *
+ * Di banyak server Linux hanya ada `python3`, sedangkan `python` tidak ada
+ * sama sekali sehingga spawn gagal dengan ENOENT. Selain env
+ * TTS_PYTHON_PATH / setting `pythonPath`, mencoba kandidat secara berurutan.
+ */
+let pythonCache = null;
+
+export function resolvePython(configured) {
+  if (pythonCache) return pythonCache;
+  // Setting bawaan di database adalah 'python'. Di server Linux binary itu
+  // sering tidak ada (hanya python3), jadi 'python' diperlakukan sebagai
+  // preferensi: dipakai bila bisa dijalankan, kalau tidak lanjut ke kandidat lain.
+  const candidates = [
+    configured,
+    process.env.TTS_PYTHON_PATH,
+    'python3',
+    'python',
+    '/usr/bin/python3',
+    '/usr/local/bin/python3',
+  ].filter(Boolean);
+  const seen = new Set();
+  for (const candidate of candidates) {
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    try {
+      // spawnSync: ENOENT muncul sebagai probe.error, bukan exception.
+      const probe = spawnSync(candidate, ['-c', 'import sys; sys.exit(0)'], { stdio: 'ignore', timeout: 10000 });
+      if (!probe.error && probe.status === 0) {
+        pythonCache = candidate;
+        console.log(`[tts] memakai python: ${candidate}`);
+        return candidate;
+      }
+    } catch {
+      // lanjut ke kandidat berikutnya
+    }
+  }
+  // Tidak ada yang cocok: kembalikan default agar pesan error tetap jelas.
+  return configured || 'python3';
+}
+
+export function assertPythonAvailable(configured) {
+  const python = resolvePython(configured);
+  const probe = spawnSync(python, ['-c', 'import sys; sys.exit(0)'], { stdio: 'ignore', timeout: 10000 });
+  if (probe.error) {
+    throw new Error(
+      `Gagal menjalankan ${python}: ${probe.error.message}. `
+      + 'Pastikan Python terpasang di server (python3) atau set TTS_PYTHON_PATH di .env.',
+    );
+  }
+  return python;
 }
 
 function friendlyTtsError(stderr) {
@@ -55,7 +109,7 @@ export async function generateAudio(project, storyboard) {
     highlightKeywords: scene.highlightKeywords,
   })), null, 2), 'utf8');
 
-  const python = settings.pythonPath || 'python';
+  const python = assertPythonAvailable(settings.pythonPath);
   const script = path.join(SCRIPTS_DIR, 'generate_tts.py');
   const result = await runProcess(python, [
     script,
@@ -115,7 +169,8 @@ export async function probeVoice() {
   const scenesPath = path.join(dir, 'test-scenes.json');
   fs.writeFileSync(textPath, 'Halo, ini tes suara Saiful Studio.', 'utf8');
   fs.writeFileSync(scenesPath, JSON.stringify([{ narration: 'Halo, ini tes suara Saiful Studio.' }]), 'utf8');
-  const result = await runProcess(settings.pythonPath || 'python', [
+  const python = assertPythonAvailable(settings.pythonPath);
+  const result = await runProcess(python, [
     path.join(SCRIPTS_DIR, 'generate_tts.py'),
     '--text-file', textPath,
     '--scenes-file', scenesPath,

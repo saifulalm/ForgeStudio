@@ -61,6 +61,7 @@ const PROMPT_PRESETS = [
 
 const MODEL_OPTIONS = {
   anthropic: [
+    'auto',
     'claude-fable-5-2',
     'claude-sonnet-5-5',
     'claude-opus-5-5',
@@ -73,10 +74,11 @@ const MODEL_OPTIONS = {
     'claude-3-5-sonnet-latest',
     'claude-3-5-haiku-latest',
   ],
-  openai: ['gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'o3', 'o3-pro', 'o3-mini', 'o4-mini'],
+  openai: ['auto', 'gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini', 'o3', 'o3-pro', 'o3-mini', 'o4-mini'],
 };
 
 const MODEL_LABELS = {
+  auto: 'Otomatis (model terkuat)',
   'claude-fable-5-2': 'Claude Fable 5.2',
   'claude-sonnet-5-5': 'Claude Sonnet 5.5',
   'claude-opus-5-5': 'Claude Opus 5.5',
