@@ -17,6 +17,8 @@ workspace/projects/
 workspace/bgm/*.mp3
 workspace/bgm/*.wav
 workspace/bgm/*.m4a
+# Log dev preview (scripts/dev-preview.sh).
+workspace/logs/
 .mlai/tmp/
 .DS_Store
 .mlai/
