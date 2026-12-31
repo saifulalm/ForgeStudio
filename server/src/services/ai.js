@@ -49,6 +49,28 @@ export const REASONING_MODEL_PATTERN = /^(o\d|gpt-5)/i;
 export const REASONING_EFFORTS = ['low', 'medium', 'high'];
 
 /**
+ * Pola nama model yang menandakan model-chat kuat. Dipakai untuk memilih
+ * model cadangan dari daftar remote ketika nama tier tidak cocok persis
+ * (gateway memakai namespace, mis. "copilot-ku/GPT-5.5").
+ */
+export const STRONG_MODEL_HINT = /(opus|sonnet|fable|gpt-5|gpt-4\.1|o3-pro|deepseek|qwen|kimi|glm)/i;
+
+/**
+ * Pola nama model yang biasanya gratis / tidak butuh kredit top-up.
+ * Model seperti ini dipakai lebih dulu sebagai cadangan karena model
+ * berbayar sering membalas 402 "Credits Required".
+ */
+export const FREE_MODEL_HINT = /(:free$|\bfree\b|free-|uncensored|kilo-auto)/i;
+
+/**
+ * Prefiks gateway yang andal untuk model gratis. Namespace "openrouter/*"
+ * di gateway ini sering membalas 429 atau body kosong, sedangkan "kc/*"
+ * (kilo) konsisten mengembalikan JSON. Model dari prefiks yang andal
+ * didahulukan sebagai cadangan.
+ */
+export const RELIABLE_MODEL_PREFIX = /^kc\//i;
+
+/**
  * Urutan model dari yang paling kuat ke paling ringan untuk masing-masing
  * provider. Dipakai untuk memilih model terbaik secara otomatis saat
  * pengguna memilih mode "Otomatis (terbaik)".
@@ -124,13 +146,67 @@ export function pickBestModel(provider, configured, available = []) {
 export function modelFallbackLadder(provider, configured, available = []) {
   const tier = MODEL_QUALITY_TIER[provider] ?? [];
   const ordered = [];
-  const primary = pickBestModel(provider, configured, available);
-  if (primary) ordered.push(primary);
   const remote = new Set(available);
-  for (const model of tier) {
-    if (ordered.includes(model)) continue;
-    if (remote.size === 0 || remote.has(model)) ordered.push(model);
+  const add = (model) => {
+    if (model && !ordered.includes(model)) ordered.push(model);
+  };
+
+  // 1) Model yang dikonfigurasi user (dipakai apa adanya).
+  const primary = pickBestModel(provider, configured, available);
+  add(primary);
+
+  // Kumpulan kandidat: [model, prioritas]
+  //   1 = gratis & prefiks andal ("kc/*")   -> paling andal
+  //   2 = gratis (namespace lain)
+  //   3 = tier, nama persis sama
+  //   4 = tier, nama ber-namespace ("kc/openai/gpt-5")
+  //   5 = tier/remote berpetunjuk "kuat"
+  //
+  // Urutan ini penting: gateway membalas 402 "Credits Required" untuk model
+  // berbayar, jadi model gratis harus diutamakan sebelum model tier.
+  // Tanpa ini, storyboard gagal walau model gratis tersedia.
+  const candidates = [];
+  const push = (model, rank) => {
+    if (!model) return;
+    if (candidates.some((c) => c.model === model)) return;
+    candidates.push({ model, rank });
+  };
+
+  if (remote.size > 0) {
+    // Tier 0: "kilo-auto/free" — router gratis yang paling konsisten
+    // mengembalikan JSON valid di gateway ini.
+    for (const id of remote) {
+      if (/kilo-auto\/free$/i.test(String(id))) push(id, 0);
+    }
+    for (const id of remote) {
+      const free = FREE_MODEL_HINT.test(String(id));
+      const reliable = RELIABLE_MODEL_PREFIX.test(String(id));
+      if (free && reliable) push(id, 1);
+      else if (free) push(id, 2);
+    }
   }
+  for (const model of tier) {
+    if (remote.size === 0 || remote.has(model)) push(model, 3);
+  }
+  if (remote.size > 0) {
+    for (const model of tier) {
+      const base = model.toLowerCase();
+      const match = [...remote].find((id) => {
+        const lower = String(id).toLowerCase();
+        return lower.endsWith(`/${base}`) || lower.endsWith(`-${base}`);
+      });
+      if (match) push(match, 4);
+    }
+  }
+  if (remote.size > 0) {
+    for (const id of remote) {
+      if (STRONG_MODEL_HINT.test(String(id))) push(id, 5);
+    }
+  }
+
+  candidates.sort((a, b) => a.rank - b.rank);
+  for (const candidate of candidates) add(candidate.model);
+
   return ordered.slice(0, 4);
 }
 
@@ -385,6 +461,23 @@ export function hasNonLatinScript(value) {
   return HAN_PATTERN.test(String(value ?? ''));
 }
 
+/**
+ * Deteksi respons yang tercampur bahasa Inggris atau<think> bocor.
+ * Model kadang membalas "Di tengah ...? Nope. ... SPECTACULAR? Hmm." — bukan
+ * Bahasa Indonesia. Pola ini perlu ditolak agar model diminta menulis ulang.
+ */
+const ENGLISH_LEAK_PATTERNS = [
+  /\b(?:nope|okay|okay\.|hmm|sure|here(?:'s| is) (?:the|a)\b)/i,
+  /\b(?:SPECTACULAR|INCREDIBLE|AMAZING|WOW|HAHA)\b/i,
+  /\?\s*(?:Nope|Hmm|Okay|Sure)\b/i,
+  /\b(?:the|and|with|from|this|that|they|them|his|her)\b[^.]{0,40}\b(?:is|are|was|were|opens|standing|walks)\b/i,
+];
+
+export function hasEnglishLeak(value) {
+  const text = String(value ?? '');
+  return ENGLISH_LEAK_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 export function stripNonLatinScript(value) {
   return String(value ?? '')
     .replace(HAN_GLOBAL, ' ')
@@ -568,6 +661,16 @@ async function requestStoryboard(config, prompt) {
   if (finishReason === 'length') {
     throw new Error(`Respons terpotong karena kehabisan token (completion_tokens=${usage?.completion_tokens ?? '?'}). Naikkan Max tokens di Settings › AI atau kecilkan durasi.`);
   }
+  // Guard aksara non-Latin dijalankan di sini, pada teks RAW. Kalau baru
+  // diperiksa setelah sanitize, karakter Korea/Cina sudah dihapus dan
+  // kalimat campuran seperti "Di tengah <aksara Korea>? Nope." lolos sebagai
+  // narasi Indonesia yang sah.
+  if (hasNonLatinScript(content)) {
+    throw new Error('Respons memakai aksara non-Latin (Mandarin/Jepang/Korea). Ulangi dalam Bahasa Indonesia.');
+  }
+  if (hasEnglishLeak(content)) {
+    throw new Error('Respons tercampur bahasa Inggris. Ulangi dalam Bahasa Indonesia.');
+  }
   return parseJsonLoose(content);
 }
 
@@ -631,13 +734,27 @@ PENTING: balas HANYA satu objek JSON valid. Tanpa markdown, tanpa penjelasan. Gu
           config = { ...config, maxTokens: 16000 };
         }
         // Error fatal model (tidak dikenal / tidak tersedia) -> langsung model lain.
-        if (/model_not_found|does not exist|unknown model|not found in|invalid model/i.test(message)) {
+        // "404 No active credentials for provider" juga termasuk: gateway
+        // merespon 404 saat model tidak punya kredensial upstream aktif.
+        if (/model_not_found|does not exist|unknown model|not found in|invalid model|no active credentials/i.test(message)) {
           modelFailed = true;
           break;
         }
         // Narasi kosong / scene kurang: model ini tidak bisa mengikuti skema,
         // pindah ke model berikutnya lebih cepat daripada mengulang.
         if (/tidak memiliki narasi|scene, cerita belum utuh/i.test(message)) {
+          modelFailed = true;
+          break;
+        }
+        // Aksara non-Latin / tercampur bahasa: model ini tidak bisa
+        // menulis Bahasa Indonesia, pindah ke model lain lebih cepat.
+        if (/aksara non-Latin|tercampur bahasa Inggris/i.test(message)) {
+          modelFailed = true;
+          break;
+        }
+        // Model butuh kredit / provider salah: model ini tidak akan berhasil
+        // percobaan berikutnya juga.
+        if (/credits required|402|insufficient_quota|billing|credit balance/i.test(message)) {
           modelFailed = true;
           break;
         }
@@ -717,14 +834,30 @@ export async function listAiModels(userId) {
       throw new Error(`Anthropic ${response.status}: ${detail}`);
     }
     const remote = (data.data ?? []).map((item) => item.id).filter(Boolean);
-    const models = [...new Set([...remote, ...MODEL_CATALOG.anthropic])].sort((a, b) => a.localeCompare(b));
-    return { provider: config.provider, baseUrl: config.baseUrl, models, catalog: MODEL_CATALOG.anthropic };
+    const models = [...new Set(remote)].sort((a, b) => a.localeCompare(b));
+    return {
+      provider: config.provider,
+      baseUrl: config.baseUrl,
+      models,
+      remoteModels: models,
+      catalog: [...new Set([...remote, ...MODEL_CATALOG.anthropic])].sort((a, b) => a.localeCompare(b)),
+    };
   }
   const client = clientFor(config);
   const response = await client.models.list();
   const remote = (response.data ?? []).map((item) => item.id).filter(Boolean);
-  const models = [...new Set([...remote, ...MODEL_CATALOG.openai])].sort((a, b) => a.localeCompare(b));
-  return { provider: config.provider, baseUrl: config.baseUrl, models, catalog: MODEL_CATALOG.openai };
+  // `models` = daftar yang benar-benar tersedia di gateway (dipakai fallback).
+  // `catalog` = katalog bawaan (dipakai sebagai saran di UI saja). Jangan
+  // dicampur: model katalog yang tidak ada di gateway akan membalas
+  // "404 No active credentials for provider" dan menggagalkan storyboard.
+  const models = [...new Set(remote)].sort((a, b) => a.localeCompare(b));
+  return {
+    provider: config.provider,
+    baseUrl: config.baseUrl,
+    models,
+    remoteModels: models,
+    catalog: [...new Set([...remote, ...MODEL_CATALOG.openai])].sort((a, b) => a.localeCompare(b)),
+  };
 }
 
 export async function previewStoryboard({ topic, duration = 30, userId }) {
